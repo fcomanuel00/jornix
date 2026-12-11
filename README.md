@@ -63,6 +63,8 @@ Para compilar en tu PC: Android Studio + JDK 21, luego `cd app && npm install &&
 
 ## Despliegue
 
+Para tu propio servidor, sigue [deploy/README.md](deploy/README.md) (Docker + HTTPS automático + copias diarias).
+
 `api/Dockerfile` genera una imagen con la API y la web juntas (misma URL, sin CORS). Sirve en cualquier sitio que ejecute Docker + PostgreSQL (Railway, Render, Fly.io, un VPS…). Variables:
 
 | Variable | Descripción |
