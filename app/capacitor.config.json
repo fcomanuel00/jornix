@@ -1,0 +1,11 @@
+{
+  "appId": "es.jornix.app",
+  "appName": "Jornix",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}

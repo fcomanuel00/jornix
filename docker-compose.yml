@@ -1,0 +1,23 @@
+# Arranque local completo:  docker compose up --build   →  http://localhost:3000
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: jornix
+      POSTGRES_PASSWORD: jornix
+      POSTGRES_DB: jornix
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "jornix"]
+      interval: 5s
+      retries: 10
+  api:
+    build: { context: ., dockerfile: api/Dockerfile }
+    environment:
+      DATABASE_URL: postgres://jornix:jornix@db:5432/jornix
+      JWT_SECRET: ${JWT_SECRET:-desarrollo-local-cambia-esta-clave-por-una-larga-y-aleatoria}
+    ports: ["3000:3000"]
+    depends_on:
+      db: { condition: service_healthy }
+volumes:
+  pgdata:

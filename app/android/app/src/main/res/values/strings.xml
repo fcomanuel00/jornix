@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Jornix</string>
+    <string name="title_activity_main">Jornix</string>
+    <string name="package_name">es.jornix.app</string>
+    <string name="custom_url_scheme">es.jornix.app</string>
+</resources>

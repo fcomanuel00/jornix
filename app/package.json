@@ -1,0 +1,22 @@
+{
+  "name": "jornix-app",
+  "version": "1.0.0",
+  "description": "Jornix: PWA y app Android (Capacitor)",
+  "scripts": {
+    "serve": "npx --yes http-server www -p 8080 -c-1",
+    "cap:sync": "cap sync android",
+    "apk": "cap sync android && cd android && ./gradlew assembleDebug"
+  },
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@capacitor/core": "^9.1.1",
+    "@capacitor/filesystem": "^9.0.0",
+    "@capacitor/share": "^9.0.2"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^9.1.1",
+    "@capacitor/cli": "^9.1.1"
+  },
+  "private": true
+}

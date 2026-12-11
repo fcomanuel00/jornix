@@ -1,0 +1,95 @@
+# Jornix ⏱
+
+SaaS de control horario para empresas: fichaje, vacaciones, nóminas y documentos.
+Una sola web (PWA instalable) que también se empaqueta como **APK Android** con Capacitor.
+
+| Parte | Tecnología | Carpeta |
+|---|---|---|
+| API | NestJS 12 + PostgreSQL (`pg`, SQL puro) + JWT | `api/` |
+| Web / PWA | HTML + CSS + JS sin compilación, service worker | `app/www/` |
+| Android | Capacitor 9 (APK compilado por GitHub Actions) | `app/android/` |
+
+## Funciones
+
+- **Fichaje**: iniciar jornada, pausa, reanudar y finalizar. Hora del servidor (no manipulable desde el móvil). Funciona **sin conexión**: guarda el fichaje y lo sincroniza al volver la red (máx. 72 h, queda marcado como "offline").
+- **Historial** por semana o mes, con horas trabajadas y saldo frente a la jornada pactada.
+- **Exportar** el registro de jornada a **CSV** y **PDF** (con datos de empresa/trabajador y firmas), como pide el art. 34.9 del Estatuto de los Trabajadores.
+- **Correcciones** del administrador con motivo obligatorio y **auditoría** de cada cambio (quién, cuándo, antes/después).
+- **Ausencias**: vacaciones, asuntos propios, bajas, permisos y festivos. El empleado solicita; el admin aprueba o rechaza. Contador de días laborables disponibles.
+- **Nóminas**: el admin las sube (PDF), el empleado las ve y descarga; se marca cuándo la abrió.
+- **Documentos**: de empresa (para todos) o personales (contratos, justificantes…). El empleado puede subir sus justificantes.
+- **Multiempresa**: cada empresa solo ve sus datos. Alta de empresa → el creador es admin → invita a su equipo con un código de un solo uso.
+- **Equipo**: quién está trabajando ahora, roles (admin/empleado), dar de baja, asignar nueva contraseña.
+
+## Arrancar en local
+
+Con Docker (lo más rápido):
+
+```bash
+docker compose up --build
+# abre http://localhost:3000
+```
+
+Sin Docker (necesitas Node 22+ y PostgreSQL 14+):
+
+```bash
+cd api
+cp .env.example .env        # pon tu DATABASE_URL y un JWT_SECRET largo (openssl rand -hex 32)
+npm install
+npm run dev                 # aplica las migraciones y sirve API + web en http://localhost:3000
+```
+
+Las migraciones (`api/migrations/*.sql`) se aplican solas al arrancar.
+
+## Tests
+
+```bash
+cd api
+DATABASE_URL=postgres://... JWT_SECRET=... NODE_ENV=test npm test
+```
+
+13 pruebas de extremo a extremo contra PostgreSQL real: alta, invitaciones, permisos, fichaje completo, modo offline, auditoría, ausencias, nóminas/documentos y **aislamiento entre empresas**. Se ejecutan en GitHub Actions en cada cambio de `api/`.
+
+## APK Android
+
+GitHub Actions (`.github/workflows/android.yml`) compila el APK en cada cambio de `app/` y lo deja en la pestaña **Actions → última ejecución → Artifacts → jornix-apk**. Si publicas una *release*, el APK se adjunta a ella.
+
+Antes, define en **Settings → Secrets and variables → Actions → Variables**:
+
+- `JORNIX_API_URL`: URL pública de la API, p. ej. `https://jornix.tudominio.es/api` (debe ser HTTPS).
+- `JORNIX_APP_URL`: URL pública de la web (para los enlaces de invitación).
+
+Para compilar en tu PC: Android Studio + JDK 21, luego `cd app && npm install && npm run apk`.
+
+## Despliegue
+
+`api/Dockerfile` genera una imagen con la API y la web juntas (misma URL, sin CORS). Sirve en cualquier sitio que ejecute Docker + PostgreSQL (Railway, Render, Fly.io, un VPS…). Variables:
+
+| Variable | Descripción |
+|---|---|
+| `DATABASE_URL` | Conexión a PostgreSQL |
+| `DATABASE_SSL` | `true` si el proveedor exige SSL |
+| `JWT_SECRET` | Clave de al menos 32 caracteres |
+| `CORS_ORIGINS` | Orígenes permitidos separados por comas. Para la app Android incluye `https://localhost` |
+| `PORT` | Puerto (por defecto 3000) |
+
+## API (resumen)
+
+Todas bajo `/api`, con `Authorization: Bearer <token>` salvo registro y login.
+
+```
+POST /auth/register   POST /auth/login   GET|PATCH /me
+PATCH /company        GET /users         PATCH /users/:id        POST|GET /invitations
+POST /clock           GET /clock/today   GET|POST /workdays      PATCH|DELETE /workdays/:id
+GET /team/status      GET /audit
+GET|POST /leaves      PATCH|DELETE /leaves/:id
+GET|POST /payslips    GET /payslips/:id/file      DELETE /payslips/:id
+GET|POST /documents   GET /documents/:id/file     DELETE /documents/:id
+```
+
+## Pendiente / siguientes pasos
+
+- Recuperar contraseña por email (hoy la reasigna el administrador).
+- Firma del empleado en el registro mensual y notificaciones push.
+- Planes de pago del SaaS (Stripe) y panel de superadministrador.
+- APK firmado para Google Play (hoy se genera APK *debug*, instalable directamente).

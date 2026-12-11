@@ -1,0 +1,67 @@
+name: APK Android
+
+on:
+  push:
+    branches: [main]
+    paths: ['app/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@v3
+
+      # La app Android necesita la URL pública de la API (variables del repositorio:
+      # Settings > Secrets and variables > Actions > Variables > JORNIX_API_URL y JORNIX_APP_URL)
+      - name: Configurar URL de la API
+        env:
+          API_URL: ${{ vars.JORNIX_API_URL }}
+          APP_URL: ${{ vars.JORNIX_APP_URL }}
+        run: |
+          if [ -z "$API_URL" ]; then echo "::warning::Falta la variable JORNIX_API_URL; el APK no podrá conectar con la API"; fi
+          printf "window.APP_CONFIG = { API_URL: '%s', APP_URL: '%s' };\n" "${API_URL:-https://cambia-esto.example/api}" "${APP_URL}" > www/config.js
+          cat www/config.js
+
+      - run: npm ci
+      - run: npx cap sync android
+
+      - name: Compilar APK
+        working-directory: app/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          mv app/build/outputs/apk/debug/app-debug.apk ../../jornix.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jornix-apk
+          path: jornix.apk
+
+      - name: Adjuntar a la release
+        if: github.event_name == 'release'
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" jornix.apk --clobber
