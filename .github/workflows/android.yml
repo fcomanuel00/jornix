@@ -32,6 +32,8 @@ jobs:
           java-version: 21
 
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
 
       # La app Android necesita la URL pública de la API (variables del repositorio:
       # Settings > Secrets and variables > Actions > Variables > JORNIX_API_URL y JORNIX_APP_URL)
