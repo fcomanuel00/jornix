@@ -4,41 +4,41 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0f766e">
-  <meta name="description" content="Jornix: control horario para empresas: fichaje, vacaciones, nóminas y documentos.">
+  <meta name="description" content="Jornix: control horario para empresas. Fichaje, vacaciones, nóminas y documentos.">
   <title>Jornix · Control horario</title>
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" href="icons/icon-192.png">
-  <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="styles.css">
+  <link rel="icon" href="iconos/icono-192.png">
+  <link rel="apple-touch-icon" href="iconos/icono-192.png">
+  <link rel="stylesheet" href="estilos.css">
 </head>
 <body>
-  <header class="topbar">
+  <header class="barra-superior">
     <div>
       <h1>Jornix</h1>
-      <div id="companyName" class="sub"></div>
+      <div id="nombreEmpresa" class="subtitulo"></div>
     </div>
-    <div class="row gap">
-      <span id="offlineBadge" class="chip" hidden>Sin conexión</span>
-      <button id="installBtn" class="chip" hidden>Instalar</button>
+    <div class="fila hueco">
+      <span id="avisoSinConexion" class="chapa" hidden>Sin conexión</span>
+      <button id="botonInstalar" class="chapa" hidden>Instalar</button>
     </div>
   </header>
 
-  <main id="main">
-    <div class="card center muted" id="loading">Cargando…</div>
+  <main id="principal">
+    <div class="tarjeta centro tenue">Cargando…</div>
   </main>
 
-  <nav class="tabbar" id="tabbar" hidden>
-    <button data-view="fichar"><span>⏱</span>Fichar</button>
-    <button data-view="historial"><span>📊</span>Historial</button>
-    <button data-view="ausencias"><span>🏖</span>Ausencias</button>
-    <button data-view="archivo"><span>📁</span>Nóminas</button>
-    <button data-view="mas"><span>☰</span>Más</button>
+  <nav class="barra-pestanas" id="barraPestanas" hidden>
+    <button data-vista="fichar"><span>⏱</span>Fichar</button>
+    <button data-vista="historial"><span>📊</span>Historial</button>
+    <button data-vista="ausencias"><span>🏖</span>Ausencias</button>
+    <button data-vista="archivo"><span>📁</span>Nóminas</button>
+    <button data-vista="mas"><span>☰</span>Más</button>
   </nav>
 
-  <dialog id="dialog"><form method="dialog" id="dialogForm"></form></dialog>
-  <div id="toast" class="toast" hidden></div>
+  <dialog id="dialogo"><form method="dialog" id="formDialogo"></form></dialog>
+  <div id="avisoFlotante" class="aviso-flotante" hidden></div>
 
-  <script src="config.js"></script>
+  <script src="configuracion.js"></script>
   <script src="vendor/jspdf.umd.min.js" defer></script>
   <script src="vendor/jspdf.plugin.autotable.min.js" defer></script>
   <script src="app.js" defer></script>

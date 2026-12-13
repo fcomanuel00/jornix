@@ -1,0 +1,122 @@
+/* Jornix — estilos. Mobile-first, botones grandes (mín. 48 px), modo claro y oscuro. */
+:root {
+  --fondo: #f1f5f4; --tarjeta: #fff; --texto: #0f172a; --tenue: #64748b; --linea: #e2e8f0;
+  --principal: #0f766e; --alerta: #d97706; --peligro: #dc2626; --correcto: #16a34a;
+  --radio: 16px;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --fondo: #0b1514; --tarjeta: #13201f; --texto: #e2e8f0; --tenue: #94a3b8; --linea: #1f2f2d; }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background: var(--fondo); color: var(--texto);
+  padding-bottom: calc(72px + env(safe-area-inset-bottom));
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Barra superior */
+.barra-superior {
+  position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between;
+  padding: calc(12px + env(safe-area-inset-top)) 16px 12px; background: var(--principal); color: #fff;
+}
+.barra-superior h1 { font-size: 1.15rem; margin: 0; }
+.barra-superior .subtitulo { font-size: .8rem; opacity: .85; }
+.chapa { background: rgba(255,255,255,.2); color: #fff; border: 0; border-radius: 99px; padding: 6px 12px; font-weight: 600; }
+
+main { max-width: 640px; margin: 0 auto; padding: 12px; }
+
+/* Tarjetas y textos */
+.tarjeta { background: var(--tarjeta); border-radius: var(--radio); padding: 16px; margin-bottom: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+h2 { font-size: 1rem; margin: 0 0 10px; }
+.tenue { color: var(--tenue); }
+.peq { font-size: .85rem; }
+.centro { text-align: center; }
+.completo { width: 100%; }
+.margen-arriba { margin-top: 12px; }
+.sin-margen { margin: 0; }
+.mayuscula::first-letter, .etiqueta-periodo::first-letter, .cabecera-dia span:first-child::first-letter { text-transform: uppercase; }
+.cabecera-dia span:first-child { display: inline-block; }
+
+/* Fichar */
+.tarjeta-reloj { text-align: center; }
+.estado { display: inline-block; margin: 8px 0; padding: 4px 12px; border-radius: 999px; background: var(--linea); font-weight: 600; font-size: .9rem; }
+.estado.trabajando { background: #ccfbf1; color: #115e59; }
+.estado.pausa { background: #fef3c7; color: #92400e; }
+.cronometro { font-size: 3.2rem; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: 1px; }
+.progreso { height: 8px; background: var(--linea); border-radius: 99px; overflow: hidden; margin: 10px 0 16px; }
+.progreso div { height: 100%; width: 0; background: var(--principal); transition: width .5s; }
+.acciones { display: grid; gap: 10px; }
+
+/* Botones */
+.boton {
+  border: 1px solid var(--linea); background: var(--tarjeta); color: var(--texto); border-radius: 12px;
+  min-height: 48px; padding: 10px 14px; font-size: .95rem; cursor: pointer; font-weight: 600;
+}
+.boton.grande { padding: 16px; font-size: 1.1rem; border: 0; color: #fff; }
+.boton.principal { background: var(--principal); color: #fff; border-color: var(--principal); }
+.boton.alerta { background: var(--alerta); }
+.boton.peligro { background: var(--peligro); color: #fff; border-color: var(--peligro); }
+.boton.icono { width: 48px; font-size: 1.4rem; padding: 4px; }
+.boton:active { transform: scale(.98); }
+.enlace { background: none; border: 0; color: var(--principal); font-weight: 600; padding: 6px 0; cursor: pointer; }
+
+/* Disposición */
+.fila { display: flex; align-items: center; justify-content: space-between; }
+.fila.hueco { gap: 8px; flex-wrap: wrap; justify-content: flex-start; }
+.relleno { flex: 1; }
+.segmento { display: flex; background: var(--linea); border-radius: 10px; padding: 3px; }
+.segmento button { border: 0; background: transparent; min-height: 40px; padding: 8px 16px; border-radius: 8px; font-weight: 600; color: var(--tenue); }
+.segmento button.activo { background: var(--tarjeta); color: var(--texto); }
+.segmento.ancho button { flex: 1; }
+.etiqueta-periodo { text-align: center; margin: 12px 0; font-weight: 600; }
+.cifras { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; margin-bottom: 12px; }
+.cifras span { display: block; font-size: 1.4rem; font-weight: 700; }
+.cifras small { color: var(--tenue); }
+
+/* Listas */
+.elemento { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--linea); }
+.elemento:last-child { border: 0; }
+.elemento .crece { flex: 1; min-width: 0; }
+.elemento .titulo { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dia { cursor: pointer; }
+.cabecera-dia { display: flex; justify-content: space-between; font-weight: 600; }
+.cabecera-dia .negativo { color: var(--peligro); }
+.cabecera-dia .positivo { color: var(--correcto); }
+.vacio { text-align: center; color: var(--tenue); padding: 20px; }
+
+/* Etiquetas de estado */
+.etiqueta { display: inline-block; padding: 2px 8px; border-radius: 99px; font-size: .75rem; font-weight: 700; background: var(--linea); }
+.etiqueta.aprobada, .etiqueta.trabajando { background: #dcfce7; color: #166534; }
+.etiqueta.pendiente, .etiqueta.pausa { background: #fef3c7; color: #92400e; }
+.etiqueta.rechazada, .etiqueta.fuera { background: #fee2e2; color: #991b1b; }
+.etiqueta.sin_conexion, .etiqueta.manual { background: #e0e7ff; color: #3730a3; }
+
+/* Formularios */
+label { display: block; font-size: .85rem; color: var(--tenue); margin-bottom: 10px; flex: 1; }
+input, select, textarea {
+  display: block; width: 100%; margin-top: 4px; padding: 10px; min-height: 44px; border: 1px solid var(--linea);
+  border-radius: 10px; font-size: 1rem; background: var(--fondo); color: var(--texto);
+}
+.error { color: var(--peligro); font-size: .9rem; min-height: 1.2em; }
+
+/* Acceso */
+.acceso { max-width: 420px; margin: 24px auto; }
+.logotipo { font-size: 3rem; text-align: center; }
+.codigo { font-family: ui-monospace, monospace; font-size: 1.6rem; letter-spacing: 3px; text-align: center; padding: 12px; background: var(--fondo); border-radius: 12px; margin: 8px 0; user-select: all; }
+
+/* Barra de pestañas */
+.barra-pestanas {
+  position: fixed; bottom: 0; left: 0; right: 0; display: flex; background: var(--tarjeta); border-top: 1px solid var(--linea);
+  padding-bottom: env(safe-area-inset-bottom); z-index: 5;
+}
+.barra-pestanas button { flex: 1; border: 0; background: none; min-height: 56px; padding: 8px 0 10px; color: var(--tenue); font-size: .75rem; font-weight: 600; }
+.barra-pestanas button span { display: block; font-size: 1.3rem; }
+.barra-pestanas button.activo { color: var(--principal); }
+
+/* Diálogo y aviso flotante */
+dialog { border: 0; border-radius: var(--radio); padding: 20px; width: min(92vw, 420px); background: var(--tarjeta); color: var(--texto); }
+dialog::backdrop { background: rgba(0,0,0,.4); }
+.aviso-flotante { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); background: #0f172a; color: #fff; padding: 10px 16px; border-radius: 10px; z-index: 10; font-size: .9rem; }

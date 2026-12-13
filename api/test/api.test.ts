@@ -1,181 +1,185 @@
 // Pruebas de extremo a extremo contra una base de datos PostgreSQL real.
 // Uso: DATABASE_URL=... JWT_SECRET=... NODE_ENV=test npm test
-import { test, before, after } from 'node:test';
+import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { INestApplication } from '@nestjs/common';
-import { createApp } from '../src/main.js';
+import { crearApp } from '../src/main.js';
 
 let app: INestApplication;
 let base = '';
-const uniq = Date.now().toString(36);
+const unico = Date.now().toString(36);
 
-async function call(path: string, opts: { method?: string; token?: string; body?: unknown; form?: FormData } = {}) {
-  const headers: Record<string, string> = {};
-  if (opts.token) headers.Authorization = `Bearer ${opts.token}`;
-  let body: any;
-  if (opts.form) body = opts.form;
-  else if (opts.body !== undefined) { headers['Content-Type'] = 'application/json'; body = JSON.stringify(opts.body); }
-  const res = await fetch(base + '/api' + path, { method: opts.method ?? 'GET', headers, body });
-  const ct = res.headers.get('content-type') ?? '';
-  const data = ct.includes('json') ? await res.json() : await res.arrayBuffer();
-  return { status: res.status, data: data as any, headers: res.headers };
+async function llamar(ruta: string, op: { metodo?: string; token?: string; cuerpo?: unknown; formulario?: FormData } = {}) {
+  const cabeceras: Record<string, string> = {};
+  if (op.token) cabeceras.Authorization = `Bearer ${op.token}`;
+  let cuerpo: any;
+  if (op.formulario) cuerpo = op.formulario;
+  else if (op.cuerpo !== undefined) { cabeceras['Content-Type'] = 'application/json'; cuerpo = JSON.stringify(op.cuerpo); }
+  const res = await fetch(base + '/api' + ruta, { method: op.metodo ?? 'GET', headers: cabeceras, body: cuerpo });
+  const tipo = res.headers.get('content-type') ?? '';
+  const datos = tipo.includes('json') ? await res.json() : await res.arrayBuffer();
+  return { estado: res.status, datos: datos as any };
 }
 
 const ctx: Record<string, any> = {};
+const rango = (dias = 3) => `desde=${new Date(Date.now() - 86400_000 * dias).toISOString()}&hasta=${new Date(Date.now() + 86400_000).toISOString()}`;
 
 before(async () => {
-  app = await createApp();
+  app = await crearApp();
   await app.listen(0);
-  base = await app.getUrl();
-  base = base.replace('[::1]', 'localhost');
+  base = (await app.getUrl()).replace('[::1]', 'localhost');
 });
 after(async () => { await app.close(); });
 
-test('alta de empresa A con admin', async () => {
-  const r = await call('/auth/register', { method: 'POST', body: { mode: 'create', email: `admin.a.${uniq}@test.es`, password: 'secreto123', fullName: 'Ana Admin', dni: '1A', companyName: 'Empresa A', cif: 'B1' } });
-  assert.equal(r.status, 201, JSON.stringify(r.data));
-  ctx.adminA = r.data.token;
-  const me = await call('/me', { token: ctx.adminA });
-  assert.equal(me.data.user.role, 'admin');
-  assert.equal(me.data.company.name, 'Empresa A');
-  ctx.adminAId = me.data.user.id;
+test('alta de empresa A con su administrador', async () => {
+  const r = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'crear', email: `admin.a.${unico}@prueba.es`, contrasena: 'secreto123', nombreCompleto: 'Ana Admin', dni: '1A', nombreEmpresa: 'Empresa A', cif: 'B1' } });
+  assert.equal(r.estado, 201, JSON.stringify(r.datos));
+  ctx.adminA = r.datos.token;
+  const yo = await llamar('/yo', { token: ctx.adminA });
+  assert.equal(yo.datos.usuario.rol, 'admin');
+  assert.equal(yo.datos.empresa.nombre, 'Empresa A');
+  ctx.adminAId = yo.datos.usuario.id;
 });
 
-test('email duplicado y contraseña corta se rechazan', async () => {
-  const dup = await call('/auth/register', { method: 'POST', body: { mode: 'create', email: `ADMIN.a.${uniq}@test.es`, password: 'secreto123', fullName: 'Xavi', companyName: 'Otra' } });
-  assert.equal(dup.status, 409);
-  const short = await call('/auth/register', { method: 'POST', body: { mode: 'create', email: `x.${uniq}@test.es`, password: '123', fullName: 'X', companyName: 'Otra' } });
-  assert.equal(short.status, 400);
+test('email duplicado, contraseña corta y campos no previstos se rechazan', async () => {
+  const duplicado = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'crear', email: `ADMIN.a.${unico}@prueba.es`, contrasena: 'secreto123', nombreCompleto: 'Xavi', nombreEmpresa: 'Otra' } });
+  assert.equal(duplicado.estado, 409);
+  const corta = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'crear', email: `x.${unico}@prueba.es`, contrasena: '123', nombreCompleto: 'Xavi', nombreEmpresa: 'Otra' } });
+  assert.equal(corta.estado, 400);
+  const colado = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'crear', email: `y.${unico}@prueba.es`, contrasena: 'secreto123', nombreCompleto: 'Yago', nombreEmpresa: 'Otra', rol: 'admin' } });
+  assert.equal(colado.estado, 400, 'campo rol no previsto');
 });
 
 test('invitación y alta de empleado', async () => {
-  const inv = await call('/invitations', { method: 'POST', token: ctx.adminA, body: { role: 'employee' } });
-  assert.equal(inv.status, 201);
-  const r = await call('/auth/register', { method: 'POST', body: { mode: 'join', code: inv.data.code.toLowerCase(), email: `emp.a.${uniq}@test.es`, password: 'secreto123', fullName: 'Eva Empleada' } });
-  assert.equal(r.status, 201, JSON.stringify(r.data));
-  ctx.empA = r.data.token;
-  ctx.empAId = (await call('/me', { token: ctx.empA })).data.user.id;
-  const reuse = await call('/auth/register', { method: 'POST', body: { mode: 'join', code: inv.data.code, email: `otro.${uniq}@test.es`, password: 'secreto123', fullName: 'Otro' } });
-  assert.equal(reuse.status, 400, 'el código es de un solo uso');
+  const inv = await llamar('/invitaciones', { metodo: 'POST', token: ctx.adminA, cuerpo: { rol: 'empleado' } });
+  assert.equal(inv.estado, 201);
+  const r = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'unirse', codigo: inv.datos.codigo.toLowerCase(), email: `emp.a.${unico}@prueba.es`, contrasena: 'secreto123', nombreCompleto: 'Eva Empleada' } });
+  assert.equal(r.estado, 201, JSON.stringify(r.datos));
+  ctx.empA = r.datos.token;
+  ctx.empAId = (await llamar('/yo', { token: ctx.empA })).datos.usuario.id;
+  const reusar = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'unirse', codigo: inv.datos.codigo, email: `otro.${unico}@prueba.es`, contrasena: 'secreto123', nombreCompleto: 'Otro' } });
+  assert.equal(reusar.estado, 400, 'el código es de un solo uso');
 });
 
-test('el empleado no puede usar rutas de admin', async () => {
-  assert.equal((await call('/invitations', { method: 'POST', token: ctx.empA, body: {} })).status, 403);
-  assert.equal((await call('/company', { method: 'PATCH', token: ctx.empA, body: { name: 'Hack' } })).status, 403);
-  assert.equal((await call(`/users/${ctx.empAId}`, { method: 'PATCH', token: ctx.empA, body: { role: 'admin' } })).status, 403);
+test('el empleado no puede usar rutas de administrador', async () => {
+  assert.equal((await llamar('/invitaciones', { metodo: 'POST', token: ctx.empA, cuerpo: {} })).estado, 403);
+  assert.equal((await llamar('/empresa', { metodo: 'PATCH', token: ctx.empA, cuerpo: { nombre: 'Pirata' } })).estado, 403);
+  assert.equal((await llamar(`/usuarios/${ctx.empAId}`, { metodo: 'PATCH', token: ctx.empA, cuerpo: { rol: 'admin' } })).estado, 403);
 });
 
-test('fichaje: inicio, pausa, reanudar, fin', async () => {
-  let r = await call('/clock', { method: 'POST', token: ctx.empA, body: { action: 'start' } });
-  assert.equal(r.status, 200, JSON.stringify(r.data));
-  assert.equal(r.data.days.length, 1);
-  assert.equal((await call('/clock', { method: 'POST', token: ctx.empA, body: { action: 'start' } })).status, 400, 'no dos jornadas abiertas');
-  assert.equal((await call('/clock', { method: 'POST', token: ctx.empA, body: { action: 'resume' } })).status, 400, 'no reanudar sin pausa');
-  r = await call('/clock', { method: 'POST', token: ctx.empA, body: { action: 'pause' } });
-  assert.equal(r.data.pauses.length, 1);
-  assert.equal((await call('/clock', { method: 'POST', token: ctx.empA, body: { action: 'pause' } })).status, 400);
-  r = await call('/clock', { method: 'POST', token: ctx.empA, body: { action: 'resume' } });
-  assert.ok(r.data.pauses[0].ended_at);
-  r = await call('/clock', { method: 'POST', token: ctx.empA, body: { action: 'end' } });
-  assert.ok(r.data.days[0].ended_at);
-  ctx.wdId = r.data.days[0].id;
+test('fichaje: inicio, pausa, reanudar y fin', async () => {
+  let r = await llamar('/fichaje', { metodo: 'POST', token: ctx.empA, cuerpo: { accion: 'inicio' } });
+  assert.equal(r.estado, 200, JSON.stringify(r.datos));
+  assert.equal(r.datos.jornadas.length, 1);
+  assert.equal((await llamar('/fichaje', { metodo: 'POST', token: ctx.empA, cuerpo: { accion: 'inicio' } })).estado, 400, 'no dos jornadas abiertas');
+  assert.equal((await llamar('/fichaje', { metodo: 'POST', token: ctx.empA, cuerpo: { accion: 'reanudar' } })).estado, 400, 'no reanudar sin pausa');
+  r = await llamar('/fichaje', { metodo: 'POST', token: ctx.empA, cuerpo: { accion: 'pausa' } });
+  assert.equal(r.datos.pausas.length, 1);
+  assert.equal((await llamar('/fichaje', { metodo: 'POST', token: ctx.empA, cuerpo: { accion: 'pausa' } })).estado, 400);
+  r = await llamar('/fichaje', { metodo: 'POST', token: ctx.empA, cuerpo: { accion: 'reanudar' } });
+  assert.ok(r.datos.pausas[0].fin);
+  r = await llamar('/fichaje', { metodo: 'POST', token: ctx.empA, cuerpo: { accion: 'fin' } });
+  assert.ok(r.datos.jornadas[0].fin);
+  ctx.jornadaId = r.datos.jornadas[0].id;
 });
 
-test('fichaje sin conexión: acepta hora pasada (<72h) y la marca', async () => {
-  const at = new Date(Date.now() - 2 * 3600_000).toISOString();
-  const r = await call('/clock', { method: 'POST', token: ctx.adminA, body: { action: 'start', at } });
-  assert.equal(r.status, 200);
-  assert.equal(r.data.days.at(-1).source, 'offline');
-  const fut = await call('/clock', { method: 'POST', token: ctx.adminA, body: { action: 'end', at: new Date(Date.now() + 3600_000).toISOString() } });
-  assert.equal(fut.status, 400, 'no se puede fichar en el futuro');
-  await call('/clock', { method: 'POST', token: ctx.adminA, body: { action: 'end' } });
+test('fichaje sin conexión: acepta hora pasada (<72 h) y la marca', async () => {
+  const momento = new Date(Date.now() - 2 * 3600_000).toISOString();
+  const r = await llamar('/fichaje', { metodo: 'POST', token: ctx.adminA, cuerpo: { accion: 'inicio', momento } });
+  assert.equal(r.estado, 200);
+  assert.equal(r.datos.jornadas.at(-1).origen, 'sin_conexion');
+  const futuro = await llamar('/fichaje', { metodo: 'POST', token: ctx.adminA, cuerpo: { accion: 'fin', momento: new Date(Date.now() + 3600_000).toISOString() } });
+  assert.equal(futuro.estado, 400, 'no se puede fichar en el futuro');
+  await llamar('/fichaje', { metodo: 'POST', token: ctx.adminA, cuerpo: { accion: 'fin' } });
 });
 
 test('historial: el empleado solo ve lo suyo; el admin ve todo', async () => {
-  const from = new Date(Date.now() - 86400_000 * 3).toISOString(), to = new Date(Date.now() + 86400_000).toISOString();
-  const own = await call(`/workdays?from=${from}&to=${to}`, { token: ctx.empA });
-  assert.equal(own.status, 200);
-  assert.ok(own.data.days.every((d: any) => d.user_id === ctx.empAId));
-  assert.equal((await call(`/workdays?from=${from}&to=${to}&user_id=all`, { token: ctx.empA })).status, 403);
-  const all = await call(`/workdays?from=${from}&to=${to}&user_id=all`, { token: ctx.adminA });
-  assert.equal(new Set(all.data.days.map((d: any) => d.user_id)).size, 2);
+  const propio = await llamar(`/jornadas?${rango()}`, { token: ctx.empA });
+  assert.equal(propio.estado, 200);
+  assert.ok(propio.datos.jornadas.every((j: any) => j.usuario_id === ctx.empAId));
+  assert.equal((await llamar(`/jornadas?${rango()}&usuario_id=todos`, { token: ctx.empA })).estado, 404, 'si no es tuyo: 404');
+  const todas = await llamar(`/jornadas?${rango()}&usuario_id=todos`, { token: ctx.adminA });
+  assert.equal(new Set(todas.datos.jornadas.map((j: any) => j.usuario_id)).size, 2);
 });
 
-test('corrección del admin queda auditada', async () => {
-  const wd = (await call(`/workdays?from=${new Date(Date.now() - 86400_000).toISOString()}&to=${new Date(Date.now() + 86400_000).toISOString()}&user_id=${ctx.empAId}`, { token: ctx.adminA })).data.days[0];
-  const start = new Date(new Date(wd.started_at).getTime() - 3600_000).toISOString();
-  const r = await call(`/workdays/${wd.id}`, { method: 'PATCH', token: ctx.adminA, body: { started_at: start, note: 'Olvidó fichar' } });
-  assert.equal(r.status, 200, JSON.stringify(r.data));
-  assert.equal(r.data.source, 'manual');
-  const audit = await call('/audit', { token: ctx.adminA });
-  const entry = audit.data.find((a: any) => a.row_id === wd.id && a.action === 'UPDATE' && a.new_data.note === 'Olvidó fichar');
-  assert.ok(entry, 'existe entrada de auditoría');
-  assert.equal(entry.changed_by, ctx.adminAId);
-  const manual = await call('/workdays', { method: 'POST', token: ctx.adminA, body: { user_id: ctx.empAId, started_at: '2026-12-01T08:00:00Z', ended_at: '2026-12-01T16:00:00Z', pause_minutes: 30, note: 'Alta manual' } });
-  assert.equal(manual.status, 201, JSON.stringify(manual.data));
+test('la corrección del admin queda auditada', async () => {
+  const j = (await llamar(`/jornadas?${rango(1)}&usuario_id=${ctx.empAId}`, { token: ctx.adminA })).datos.jornadas[0];
+  const inicio = new Date(new Date(j.inicio).getTime() - 3600_000).toISOString();
+  const r = await llamar(`/jornadas/${j.id}`, { metodo: 'PATCH', token: ctx.adminA, cuerpo: { inicio, nota: 'Olvidó fichar' } });
+  assert.equal(r.estado, 200, JSON.stringify(r.datos));
+  assert.equal(r.datos.origen, 'manual');
+  const auditoria = await llamar('/auditoria', { token: ctx.adminA });
+  const entrada = auditoria.datos.find((a: any) => a.fila_id === j.id && a.accion === 'UPDATE' && a.datos_despues.nota === 'Olvidó fichar');
+  assert.ok(entrada, 'existe entrada de auditoría');
+  assert.equal(entrada.cambiado_por, ctx.adminAId);
+  const manual = await llamar('/jornadas', { metodo: 'POST', token: ctx.adminA, cuerpo: { usuario_id: ctx.empAId, inicio: '2026-12-01T08:00:00Z', fin: '2026-12-01T16:00:00Z', minutos_pausa: 30, nota: 'Alta manual' } });
+  assert.equal(manual.estado, 201, JSON.stringify(manual.datos));
 });
 
 test('ausencias: solicitud del empleado y aprobación del admin', async () => {
-  const r = await call('/leaves', { method: 'POST', token: ctx.empA, body: { type: 'vacaciones', date_from: '2026-08-03', date_to: '2026-08-14', status: 'aprobada' } });
-  assert.equal(r.status, 201);
-  assert.equal(r.data.status, 'pendiente', 'el empleado no puede autoaprobarse');
-  assert.equal((await call(`/leaves/${r.data.id}`, { method: 'PATCH', token: ctx.empA, body: { status: 'aprobada' } })).status, 403);
-  const ok = await call(`/leaves/${r.data.id}`, { method: 'PATCH', token: ctx.adminA, body: { status: 'aprobada' } });
-  assert.equal(ok.data.status, 'aprobada');
-  assert.equal(ok.data.reviewed_by, ctx.adminAId);
-  assert.equal((await call(`/leaves/${r.data.id}`, { method: 'DELETE', token: ctx.empA })).status, 403, 'ya aprobada');
-  ctx.leaveId = r.data.id;
+  const r = await llamar('/ausencias', { metodo: 'POST', token: ctx.empA, cuerpo: { tipo: 'vacaciones', fecha_desde: '2026-08-03', fecha_hasta: '2026-08-14', estado: 'aprobada' } });
+  assert.equal(r.estado, 201);
+  assert.equal(r.datos.estado, 'pendiente', 'el empleado no puede autoaprobarse');
+  assert.equal((await llamar(`/ausencias/${r.datos.id}`, { metodo: 'PATCH', token: ctx.empA, cuerpo: { estado: 'aprobada' } })).estado, 403);
+  const ok = await llamar(`/ausencias/${r.datos.id}`, { metodo: 'PATCH', token: ctx.adminA, cuerpo: { estado: 'aprobada' } });
+  assert.equal(ok.datos.estado, 'aprobada');
+  assert.equal(ok.datos.revisado_por, ctx.adminAId);
+  assert.equal((await llamar(`/ausencias/${r.datos.id}`, { metodo: 'DELETE', token: ctx.empA })).estado, 403, 'ya aprobada');
+  ctx.ausenciaId = r.datos.id;
 });
 
 test('nóminas y documentos', async () => {
   const pdf = new Blob([Buffer.from('%PDF-1.4\n%prueba\n')], { type: 'application/pdf' });
   const f = new FormData();
-  f.append('user_id', ctx.empAId); f.append('month', '2026-11'); f.append('gross', '2100,50'); f.append('net', '1700'); f.append('file', pdf, 'nomina.pdf');
-  const up = await call('/payslips', { method: 'POST', token: ctx.adminA, form: f });
-  assert.equal(up.status, 201, JSON.stringify(up.data));
-  assert.equal(up.data.gross, 2100.5);
-  const list = await call('/payslips', { token: ctx.empA });
-  assert.equal(list.data.length, 1);
-  const file = await call(`/payslips/${up.data.id}/file`, { token: ctx.empA });
-  assert.equal(file.status, 200);
-  assert.match(Buffer.from(file.data).toString(), /PDF/);
-  assert.ok((await call('/payslips', { token: ctx.empA })).data[0].viewed_at, 'marcada como vista');
-  const bad = new FormData(); bad.append('user_id', ctx.empAId); bad.append('month', '2026-11'); bad.append('file', new Blob(['x'], { type: 'text/html' }), 'x.html');
-  assert.equal((await call('/payslips', { method: 'POST', token: ctx.adminA, form: bad })).status, 400, 'solo PDF/imagen');
+  f.append('usuario_id', ctx.empAId); f.append('mes', '2026-11'); f.append('bruto', '2100,50'); f.append('neto', '1700'); f.append('archivo', pdf, 'nomina.pdf');
+  const subida = await llamar('/nominas', { metodo: 'POST', token: ctx.adminA, formulario: f });
+  assert.equal(subida.estado, 201, JSON.stringify(subida.datos));
+  assert.equal(subida.datos.bruto, 2100.5);
+  assert.equal((await llamar('/nominas', { token: ctx.empA })).datos.length, 1);
+  const archivo = await llamar(`/nominas/${subida.datos.id}/archivo`, { token: ctx.empA });
+  assert.equal(archivo.estado, 200);
+  assert.match(Buffer.from(archivo.datos).toString(), /PDF/);
+  assert.ok((await llamar('/nominas', { token: ctx.empA })).datos[0].visto_en, 'marcada como vista');
+  const mala = new FormData(); mala.append('usuario_id', ctx.empAId); mala.append('mes', '2026-11'); mala.append('archivo', new Blob(['x'], { type: 'text/html' }), 'x.html');
+  assert.equal((await llamar('/nominas', { metodo: 'POST', token: ctx.adminA, formulario: mala })).estado, 400, 'solo PDF o imagen');
 
-  const d = new FormData(); d.append('title', 'Justificante médico'); d.append('category', 'Justificante'); d.append('file', pdf, 'just.pdf');
-  const doc = await call('/documents', { method: 'POST', token: ctx.empA, form: d });
-  assert.equal(doc.status, 201, JSON.stringify(doc.data));
-  assert.equal(doc.data.user_id, ctx.empAId);
-  ctx.docId = doc.data.id; ctx.payslipId = up.data.id;
+  const d = new FormData(); d.append('titulo', 'Justificante médico'); d.append('categoria', 'Justificante'); d.append('archivo', pdf, 'justificante.pdf');
+  const doc = await llamar('/documentos', { metodo: 'POST', token: ctx.empA, formulario: d });
+  assert.equal(doc.estado, 201, JSON.stringify(doc.datos));
+  assert.equal(doc.datos.usuario_id, ctx.empAId);
+  ctx.documentoId = doc.datos.id; ctx.nominaId = subida.datos.id;
 });
 
 test('aislamiento entre empresas', async () => {
-  const r = await call('/auth/register', { method: 'POST', body: { mode: 'create', email: `admin.b.${uniq}@test.es`, password: 'secreto123', fullName: 'Bruno', companyName: 'Empresa B' } });
-  const adminB = r.data.token;
-  const from = '2020-01-01T00:00:00Z', to = '2030-01-01T00:00:00Z';
-  assert.equal((await call(`/workdays?from=${from}&to=${to}&user_id=all`, { token: adminB })).data.days.length, 0);
-  assert.equal((await call(`/workdays?from=${from}&to=${to}&user_id=${ctx.empAId}`, { token: adminB })).data.days.length, 0);
-  assert.equal((await call('/users', { token: adminB })).data.length, 1);
-  assert.equal((await call('/payslips', { token: adminB })).data.length, 0);
-  assert.equal((await call(`/payslips/${ctx.payslipId}/file`, { token: adminB })).status, 404);
-  assert.equal((await call(`/documents/${ctx.docId}/file`, { token: adminB })).status, 404);
-  assert.equal((await call(`/users/${ctx.empAId}`, { method: 'PATCH', token: adminB, body: { active: false } })).status, 404);
-  assert.equal((await call(`/leaves/${ctx.leaveId}`, { method: 'PATCH', token: adminB, body: { status: 'rechazada' } })).status, 404);
-  assert.equal((await call(`/workdays/${ctx.wdId}`, { method: 'DELETE', token: adminB })).status, 404);
+  const r = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'crear', email: `admin.b.${unico}@prueba.es`, contrasena: 'secreto123', nombreCompleto: 'Bruno', nombreEmpresa: 'Empresa B' } });
+  const adminB = r.datos.token;
+  const todo = 'desde=2020-01-01T00:00:00Z&hasta=2030-01-01T00:00:00Z';
+  assert.equal((await llamar(`/jornadas?${todo}&usuario_id=todos`, { token: adminB })).datos.jornadas.length, 0);
+  assert.equal((await llamar(`/jornadas?${todo}&usuario_id=${ctx.empAId}`, { token: adminB })).datos.jornadas.length, 0);
+  assert.equal((await llamar('/usuarios', { token: adminB })).datos.length, 1);
+  assert.equal((await llamar('/nominas', { token: adminB })).datos.length, 0);
+  assert.equal((await llamar(`/nominas/${ctx.nominaId}/archivo`, { token: adminB })).estado, 404);
+  assert.equal((await llamar(`/documentos/${ctx.documentoId}/archivo`, { token: adminB })).estado, 404);
+  assert.equal((await llamar(`/usuarios/${ctx.empAId}`, { metodo: 'PATCH', token: adminB, cuerpo: { activo: false } })).estado, 404);
+  assert.equal((await llamar(`/ausencias/${ctx.ausenciaId}`, { metodo: 'PATCH', token: adminB, cuerpo: { estado: 'rechazada' } })).estado, 404);
+  assert.equal((await llamar(`/jornadas/${ctx.jornadaId}`, { metodo: 'DELETE', token: adminB })).estado, 404);
 });
 
-test('desactivar empleado invalida su sesión', async () => {
-  const r = await call(`/users/${ctx.empAId}`, { method: 'PATCH', token: ctx.adminA, body: { active: false } });
-  assert.equal(r.status, 200);
-  assert.equal((await call('/me', { token: ctx.empA })).status, 401);
-  const login = await call('/auth/login', { method: 'POST', body: { email: `emp.a.${uniq}@test.es`, password: 'secreto123' } });
-  assert.equal(login.status, 401);
+test('desactivar a un empleado invalida su sesión', async () => {
+  const r = await llamar(`/usuarios/${ctx.empAId}`, { metodo: 'PATCH', token: ctx.adminA, cuerpo: { activo: false } });
+  assert.equal(r.estado, 200);
+  assert.equal((await llamar('/yo', { token: ctx.empA })).estado, 401);
+  const entrar = await llamar('/acceso/entrar', { metodo: 'POST', cuerpo: { email: `emp.a.${unico}@prueba.es`, contrasena: 'secreto123' } });
+  assert.equal(entrar.estado, 401);
 });
 
-test('login con contraseña errónea', async () => {
-  const r = await call('/auth/login', { method: 'POST', body: { email: `admin.a.${uniq}@test.es`, password: 'mala' } });
-  assert.equal(r.status, 401);
-  const ok = await call('/auth/login', { method: 'POST', body: { email: `Admin.A.${uniq}@test.es`, password: 'secreto123' } });
-  assert.equal(ok.status, 200);
+test('entrar con contraseña errónea', async () => {
+  assert.equal((await llamar('/acceso/entrar', { metodo: 'POST', cuerpo: { email: `admin.a.${unico}@prueba.es`, contrasena: 'mala' } })).estado, 401);
+  assert.equal((await llamar('/acceso/entrar', { metodo: 'POST', cuerpo: { email: `Admin.A.${unico}@prueba.es`, contrasena: 'secreto123' } })).estado, 200);
+});
+
+test('salud responde sin sesión', async () => {
+  const r = await llamar('/salud');
+  assert.equal(r.estado, 200);
+  assert.equal(r.datos.ok, true);
 });

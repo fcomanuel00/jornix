@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { AppModule } from './app.module.js';
 
-export async function createApp() {
+export async function crearApp() {
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
     throw new Error('JWT_SECRET debe tener al menos 32 caracteres');
   }
@@ -15,19 +15,20 @@ export async function createApp() {
   app.set('trust proxy', 1);
   app.setGlobalPrefix('api');
   app.use(helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: { policy: 'cross-origin' } }));
-  const origins = (process.env.CORS_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
-  app.enableCors({ origin: origins.length ? origins : true, exposedHeaders: ['Content-Disposition'] });
+  const origenes = (process.env.CORS_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  app.enableCors({ origin: origenes.length ? origenes : true, exposedHeaders: ['Content-Disposition'] });
+  // Campos no previstos (rol, empresa_id…) dan error
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
 
-  // Si existe, sirve también la web (PWA) desde la misma URL: un solo despliegue.
-  const web = resolve(process.env.WEB_DIR ?? '../app/www');
-  if (existsSync(web)) app.useStaticAssets(web, { index: 'index.html' });
+  // Si existe, sirve también la web (PWA) desde la misma URL: un solo despliegue
+  const carpetaWeb = resolve(process.env.WEB_DIR ?? '../app/www');
+  if (existsSync(carpetaWeb)) app.useStaticAssets(carpetaWeb, { index: 'index.html' });
   return app;
 }
 
 if (process.env.NODE_ENV !== 'test') {
-  const app = await createApp();
-  const port = Number(process.env.PORT ?? 3000);
-  await app.listen(port, '0.0.0.0');
-  Logger.log(`Jornix API escuchando en http://localhost:${port}/api`, 'Bootstrap');
+  const app = await crearApp();
+  const puerto = Number(process.env.PORT ?? 3000);
+  await app.listen(puerto, '0.0.0.0');
+  Logger.log(`Jornix API escuchando en http://localhost:${puerto}/api`, 'Arranque');
 }

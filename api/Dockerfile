@@ -12,7 +12,7 @@ ENV NODE_ENV=production PORT=3000 WEB_DIR=/srv/web
 WORKDIR /srv/api
 COPY --from=build /src/api/node_modules ./node_modules
 COPY --from=build /src/api/dist ./dist
-COPY api/migrations ./migrations
+COPY api/migraciones ./migraciones
 COPY api/package.json ./
 COPY app/www /srv/web
 USER node

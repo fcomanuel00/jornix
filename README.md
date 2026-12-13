@@ -39,7 +39,7 @@ npm install
 npm run dev                 # aplica las migraciones y sirve API + web en http://localhost:3000
 ```
 
-Las migraciones (`api/migrations/*.sql`) se aplican solas al arrancar.
+Las migraciones (`api/migraciones/*.sql`) se aplican solas al arrancar.
 
 ## Tests
 
@@ -48,7 +48,7 @@ cd api
 DATABASE_URL=postgres://... JWT_SECRET=... NODE_ENV=test npm test
 ```
 
-13 pruebas de extremo a extremo contra PostgreSQL real: alta, invitaciones, permisos, fichaje completo, modo offline, auditoría, ausencias, nóminas/documentos y **aislamiento entre empresas**. Se ejecutan en GitHub Actions en cada cambio de `api/`.
+14 pruebas de extremo a extremo contra PostgreSQL real: alta, invitaciones, permisos, fichaje completo, modo offline, auditoría, ausencias, nóminas/documentos **aislamiento entre empresas** y la regla de responder 404 (no 403) si un recurso no es tuyo. Se ejecutan en GitHub Actions en cada cambio de `api/`.
 
 ## APK Android
 
@@ -77,17 +77,32 @@ Para tu propio servidor, sigue [deploy/README.md](deploy/README.md) (Docker + HT
 
 ## API (resumen)
 
-Todas bajo `/api`, con `Authorization: Bearer <token>` salvo registro y login.
+Todas bajo `/api`, con `Authorization: Bearer <token>` salvo registro, entrada y salud.
 
 ```
-POST /auth/register   POST /auth/login   GET|PATCH /me
-PATCH /company        GET /users         PATCH /users/:id        POST|GET /invitations
-POST /clock           GET /clock/today   GET|POST /workdays      PATCH|DELETE /workdays/:id
-GET /team/status      GET /audit
-GET|POST /leaves      PATCH|DELETE /leaves/:id
-GET|POST /payslips    GET /payslips/:id/file      DELETE /payslips/:id
-GET|POST /documents   GET /documents/:id/file     DELETE /documents/:id
+POST /acceso/registro   POST /acceso/entrar   GET|PATCH /yo   GET /salud
+PATCH /empresa          GET /usuarios         PATCH /usuarios/:id     POST|GET /invitaciones
+POST /fichaje           GET /fichaje/hoy      GET|POST /jornadas      PATCH|DELETE /jornadas/:id
+GET /equipo/estado      GET /auditoria
+GET|POST /ausencias     PATCH|DELETE /ausencias/:id
+GET|POST /nominas       GET /nominas/:id/archivo      DELETE /nominas/:id
+GET|POST /documentos    GET /documentos/:id/archivo   DELETE /documentos/:id
 ```
+
+## Estructura por bloques
+
+| Bloque | Qué contiene | Dónde |
+|---|---|---|
+| Base de datos | Tablas, triggers de auditoría y función `fichar()` | `api/migraciones/` |
+| Acceso | Registro, entrada, perfil, guard JWT | `api/src/acceso/` |
+| Empresa | Datos de empresa, usuarios e invitaciones | `api/src/empresa/` |
+| Jornada | Fichaje, jornadas, equipo y auditoría | `api/src/jornada/` |
+| Ausencias | Vacaciones, permisos y aprobación | `api/src/ausencias/` |
+| Archivos | Nóminas y documentos (bytea) | `api/src/archivos/` |
+| Web/PWA | Interfaz, service worker, configuración | `app/www/` |
+| Android | Proyecto Capacitor | `app/android/` |
+| Despliegue | Docker compose de producción y copias | `deploy/` |
+| Documentación | Requisitos, reglas y mapa | `docs/`, `CLAUDE.md`, `.claude/mapa.md` |
 
 ## Pendiente / siguientes pasos
 

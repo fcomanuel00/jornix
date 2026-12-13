@@ -43,8 +43,8 @@ jobs:
           APP_URL: ${{ vars.JORNIX_APP_URL }}
         run: |
           if [ -z "$API_URL" ]; then echo "::warning::Falta la variable JORNIX_API_URL; el APK no podrá conectar con la API"; fi
-          printf "window.APP_CONFIG = { API_URL: '%s', APP_URL: '%s' };\n" "${API_URL:-https://cambia-esto.example/api}" "${APP_URL}" > www/config.js
-          cat www/config.js
+          printf "window.CONFIGURACION_JORNIX = { URL_API: '%s', URL_WEB: '%s' };\n" "${API_URL:-https://cambia-esto.example/api}" "${APP_URL}" > www/configuracion.js
+          cat www/configuracion.js
 
       - run: npm ci
       - run: npx cap sync android

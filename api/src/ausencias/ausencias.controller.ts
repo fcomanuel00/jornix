@@ -1,0 +1,90 @@
+import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { IsDateString, IsIn, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import { Bd } from '../bd.service.js';
+import { type UsuarioSesion, UsuarioActual } from '../acceso/acceso.guard.js';
+
+const TIPOS = ['vacaciones', 'asuntos', 'baja', 'permiso', 'festivo'];
+const ESTADOS = ['pendiente', 'aprobada', 'rechazada'];
+
+class CrearAusenciaDto {
+  @IsOptional() @IsUUID() usuario_id?: string;
+  @IsIn(TIPOS) tipo: string;
+  @IsDateString() fecha_desde: string;
+  @IsDateString() fecha_hasta: string;
+  @IsOptional() @IsIn(ESTADOS) estado?: string;
+  @IsOptional() @IsString() @MaxLength(200) nota?: string;
+}
+
+class ActualizarAusenciaDto {
+  @IsOptional() @IsIn(TIPOS) tipo?: string;
+  @IsOptional() @IsDateString() fecha_desde?: string;
+  @IsOptional() @IsDateString() fecha_hasta?: string;
+  @IsOptional() @IsIn(ESTADOS) estado?: string;
+  @IsOptional() @IsString() @MaxLength(200) nota?: string;
+}
+
+@Controller('ausencias')
+export class AusenciasController {
+  constructor(private readonly bd: Bd) {}
+
+  /** Admin: todas. Empleado: las suyas + las aprobadas de compañeros (para ver quién falta). */
+  @Get()
+  listar(@UsuarioActual() ua: UsuarioSesion, @Query('anio') anio?: string) {
+    const a = Number(anio) || new Date().getFullYear();
+    const esAdmin = ua.rol === 'admin';
+    const alcance = esAdmin ? 'true' : `(usuario_id = $4 or estado = 'aprobada')`;
+    const parametros: unknown[] = [ua.empresaId, `${a}-01-01`, `${a}-12-31`];
+    if (!esAdmin) parametros.push(ua.id);
+    return this.bd.consulta(
+      `select * from ausencias where empresa_id = $1 and fecha_desde <= $3 and fecha_hasta >= $2 and ${alcance} order by fecha_desde desc`, parametros);
+  }
+
+  @Post()
+  async crear(@UsuarioActual() ua: UsuarioSesion, @Body() dto: CrearAusenciaDto) {
+    if (dto.fecha_hasta < dto.fecha_desde) throw new BadRequestException('La fecha final es anterior a la inicial');
+    const esAdmin = ua.rol === 'admin';
+    const usuarioId = esAdmin && dto.usuario_id ? dto.usuario_id : ua.id;
+    if (esAdmin) {
+      const existe = await this.bd.una('select 1 from usuarios where id = $1 and empresa_id = $2', [usuarioId, ua.empresaId]);
+      if (!existe) throw new NotFoundException('Empleado no encontrado');
+    }
+    // El empleado nunca puede autoaprobarse
+    const estado = esAdmin ? dto.estado ?? 'aprobada' : 'pendiente';
+    const revisada = esAdmin && estado !== 'pendiente';
+    return this.bd.una(
+      `insert into ausencias(empresa_id, usuario_id, tipo, fecha_desde, fecha_hasta, estado, nota, revisado_por, revisado_en)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning *`,
+      [ua.empresaId, usuarioId, dto.tipo, dto.fecha_desde, dto.fecha_hasta, estado, dto.nota ?? null,
+        revisada ? ua.id : null, revisada ? new Date() : null]);
+  }
+
+  /** El admin aprueba/rechaza/edita. El empleado solo puede editar sus solicitudes pendientes. */
+  @Patch(':id')
+  async actualizar(@UsuarioActual() ua: UsuarioSesion, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ActualizarAusenciaDto) {
+    const a = await this.bd.una('select * from ausencias where id = $1 and empresa_id = $2', [id, ua.empresaId]);
+    if (!a) throw new NotFoundException('Ausencia no encontrada');
+    const esAdmin = ua.rol === 'admin';
+    if (!esAdmin && a.usuario_id !== ua.id) throw new NotFoundException('Ausencia no encontrada');
+    if (!esAdmin && a.estado !== 'pendiente') throw new ForbiddenException('Solo puedes cambiar tus solicitudes pendientes');
+    if (!esAdmin && dto.estado) throw new ForbiddenException('Solo un administrador puede aprobar');
+    const desde = dto.fecha_desde ?? a.fecha_desde, hasta = dto.fecha_hasta ?? a.fecha_hasta;
+    if (hasta < desde) throw new BadRequestException('La fecha final es anterior a la inicial');
+    const revisada = esAdmin && dto.estado && dto.estado !== a.estado;
+    return this.bd.una(
+      `update ausencias set tipo = coalesce($2, tipo), fecha_desde = $3, fecha_hasta = $4, estado = coalesce($5, estado),
+         nota = coalesce($6, nota),
+         revisado_por = case when $7 then $8::uuid else revisado_por end,
+         revisado_en = case when $7 then now() else revisado_en end
+       where id = $1 returning *`,
+      [id, dto.tipo, desde, hasta, dto.estado, dto.nota, !!revisada, ua.id]);
+  }
+
+  @Delete(':id')
+  async borrar(@UsuarioActual() ua: UsuarioSesion, @Param('id', ParseUUIDPipe) id: string) {
+    const a = await this.bd.una('select * from ausencias where id = $1 and empresa_id = $2', [id, ua.empresaId]);
+    if (!a || (ua.rol !== 'admin' && a.usuario_id !== ua.id)) throw new NotFoundException('Ausencia no encontrada');
+    if (ua.rol !== 'admin' && a.estado !== 'pendiente') throw new ForbiddenException('Solo puedes borrar tus solicitudes pendientes');
+    await this.bd.consulta('delete from ausencias where id = $1', [id]);
+    return { ok: true };
+  }
+}
