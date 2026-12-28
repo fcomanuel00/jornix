@@ -1,29 +1,24 @@
 import { HttpException } from '@nestjs/common';
 import { Bd } from '../bd.service.js';
 
-// 5 fallos por email en 15 min bloquean ese email 15 min; además, 30 fallos por IP bloquean la IP.
-const VENTANA_MIN = 15;
-const LIMITES = { email: 5, ip: 30 } as const;
+// Bloqueos temporales guardados en la BD (sobreviven a reinicios y valen con varios servidores).
+// La clave puede ser 'email:...', 'ip:...', '2fa:<usuario>' u 'olvido:...': así el bloqueo existe aunque la cuenta no exista.
+export const VENTANA_MIN = 15;
+export const LIMITES_ENTRADA = (email: string, ip: string) => [
+  { clave: `email:${email}`, limite: 5 },
+  { clave: `ip:${ip}`, limite: 30 },
+];
 
-const MENSAJE = 'Demasiados intentos. Espera 15 minutos e inténtalo de nuevo.';
+export const MENSAJE_BLOQUEO = 'Demasiados intentos. Espera 15 minutos e inténtalo de nuevo.';
 
-function claves(email: string, ip: string) {
-  return [
-    { clave: `email:${email}`, limite: LIMITES.email },
-    { clave: `ip:${ip}`, limite: LIMITES.ip },
-  ];
+/** Lanza 429 si alguna de las claves está bloqueada. */
+export async function comprobarBloqueo(bd: Bd, claves: string[]) {
+  const r = await bd.consulta('select 1 from intentos_acceso where clave = any($1) and bloqueado_hasta > now() limit 1', [claves]);
+  if (r.length) throw new HttpException(MENSAJE_BLOQUEO, 429);
 }
 
-// Lanza 429 si el email o la IP están bloqueados (igual exista o no la cuenta)
-export async function comprobarBloqueo(bd: Bd, email: string, ip: string) {
-  const r = await bd.consulta(
-    'select 1 from intentos_acceso where clave = any($1) and bloqueado_hasta > now() limit 1',
-    [claves(email, ip).map((c) => c.clave)]);
-  if (r.length) throw new HttpException(MENSAJE, 429);
-}
-
-export async function anotarFallo(bd: Bd, email: string, ip: string) {
-  for (const { clave, limite } of claves(email, ip)) {
+export async function anotarFallo(bd: Bd, claves: { clave: string; limite: number }[], minutos = VENTANA_MIN) {
+  for (const { clave, limite } of claves) {
     await bd.consulta(
       `insert into intentos_acceso (clave, fallos, primer_fallo) values ($1, 1, now())
        on conflict (clave) do update set
@@ -32,13 +27,12 @@ export async function anotarFallo(bd: Bd, email: string, ip: string) {
          bloqueado_hasta = case
            when (case when intentos_acceso.primer_fallo < now() - make_interval(mins => $3) then 1 else intentos_acceso.fallos + 1 end) >= $2
            then now() + make_interval(mins => $3) else null end`,
-      [clave, limite, VENTANA_MIN]);
+      [clave, limite, minutos]);
   }
 }
 
-// Entrada correcta: se borra el contador del email (el de la IP sigue su curso)
-export async function limpiarFallos(bd: Bd, email: string) {
-  await bd.consulta('delete from intentos_acceso where clave = $1', [`email:${email}`]);
-  // Limpieza de filas antiguas
+/** Acierto: se borra el contador de esa clave y se limpian filas antiguas. */
+export async function limpiarFallos(bd: Bd, clave: string) {
+  await bd.consulta('delete from intentos_acceso where clave = $1', [clave]);
   await bd.consulta(`delete from intentos_acceso where primer_fallo < now() - interval '1 day'`);
 }

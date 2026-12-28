@@ -1,0 +1,91 @@
+import { Injectable } from '@nestjs/common';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import type { Request, Response } from 'express';
+import { Bd } from '../bd.service.js';
+
+export type Fase = 'completa' | 'pendiente_2fa' | 'configurar_2fa';
+
+export const COOKIE_SESION = 'jornix_sesion';
+export const COOKIE_CSRF = 'jornix_csrf';
+export const COOKIE_DISPOSITIVO = 'jornix_dispositivo';
+
+// Sesión completa: caduca a las 24 h sin uso y, pase lo que pase, a los 30 días. Las pendientes de 2FA, a los 10 min.
+export const INACTIVIDAD_HORAS = 24;
+export const DURACION_DIAS = 30;
+const DURACION_PENDIENTE_MIN = 10;
+export const DIAS_DISPOSITIVO = 90;
+
+export const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
+export const tokenAleatorio = () => randomBytes(32).toString('base64url');
+
+export function leerCookies(cabecera: string | undefined): Record<string, string> {
+  const r: Record<string, string> = {};
+  for (const trozo of (cabecera ?? '').split(';')) {
+    const i = trozo.indexOf('=');
+    if (i > 0) { try { r[trozo.slice(0, i).trim()] = decodeURIComponent(trozo.slice(i + 1).trim()); } catch { /* cookie mal formada */ } }
+  }
+  return r;
+}
+
+/** Token CSRF derivado del token de sesión: no hace falta guardarlo y no se puede adivinar sin él. */
+export function tokenCsrf(tokenSesion: string) {
+  return createHmac('sha256', process.env.JWT_SECRET!).update('csrf|' + tokenSesion).digest('base64url');
+}
+export function igualesSeguro(a: string, b: string) {
+  const x = Buffer.from(a), y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
+}
+
+/** ¿La petición viene de la app Android (sin cookies, con cabecera Authorization)? */
+export const esClienteApp = (req: Request) => req.headers['x-cliente'] === 'app';
+
+@Injectable()
+export class Sesiones {
+  constructor(private readonly bd: Bd) {}
+
+  async crear(usuarioId: string, fase: Fase, req: Request) {
+    const token = tokenAleatorio();
+    const limite = fase === 'completa' ? `now() + interval '${DURACION_DIAS} days'` : `now() + interval '${DURACION_PENDIENTE_MIN} minutes'`;
+    const s = await this.bd.una<{ id: string }>(
+      `insert into sesiones (usuario_id, token_hash, fase, caduca_en, ip, agente) values ($1, $2, $3, ${limite}, $4, $5) returning id`,
+      [usuarioId, sha256(token), fase, req.ip, String(req.headers['user-agent'] ?? '').slice(0, 200)]);
+    return { token, id: s!.id };
+  }
+
+  /** Cierra todas las sesiones de un usuario (menos una, si se indica). */
+  async revocarTodas(usuarioId: string, excepto?: string) {
+    await this.bd.consulta(
+      'update sesiones set revocada_en = now() where usuario_id = $1 and revocada_en is null and ($2::uuid is null or id <> $2)',
+      [usuarioId, excepto ?? null]);
+  }
+
+  async revocar(sesionId: string, usuarioId: string) {
+    const r = await this.bd.consulta(
+      'update sesiones set revocada_en = now() where id = $1 and usuario_id = $2 and revocada_en is null returning id', [sesionId, usuarioId]);
+    return r.length > 0;
+  }
+
+  /** Pasa una sesión pendiente a otra fase (p. ej. tras verificar el código del autenticador). */
+  async cambiarFase(sesionId: string, fase: Fase) {
+    await this.bd.consulta(
+      `update sesiones set fase = $2, caduca_en = case when $2 = 'completa' then now() + interval '${DURACION_DIAS} days' else caduca_en end where id = $1`,
+      [sesionId, fase]);
+  }
+
+  /** Pone las cookies de la web: sesión (HttpOnly) y CSRF (legible por el JS de la página). */
+  poner(res: Response, req: Request, token: string) {
+    const segura = req.secure || process.env.COOKIE_SEGURA === 'true';
+    const base = { sameSite: 'strict' as const, secure: segura, path: '/', maxAge: DURACION_DIAS * 86400_000 };
+    res.cookie(COOKIE_SESION, token, { ...base, httpOnly: true });
+    res.cookie(COOKIE_CSRF, tokenCsrf(token), { ...base, httpOnly: false });
+  }
+
+  quitar(res: Response) {
+    for (const c of [COOKIE_SESION, COOKIE_CSRF]) res.clearCookie(c, { path: '/' });
+  }
+
+  /** Cuerpo de respuesta de una entrada correcta: el token solo viaja en el JSON para la app Android. */
+  respuesta(req: Request, token: string, extra: Record<string, unknown> = {}) {
+    return { ...extra, ...(esClienteApp(req) ? { token } : {}) };
+  }
+}

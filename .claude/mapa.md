@@ -8,7 +8,9 @@ Léelo antes de abrir archivos: indica qué tocar para cada cosa.
 |---|---|---|---|
 | Arranque | `main.ts`, `app.module.ts` | todos | sirve `/api` y la web estática |
 | Base de datos | `bd.service.ts` | `pg` | `consulta`, `una`, `transaccion`, `migrar` |
-| Acceso | `acceso/acceso.guard.ts`, `acceso/acceso.controller.ts` | Bd, JWT | `/acceso/registro`, `/acceso/entrar`, `/yo` |
+| Acceso | `acceso/acceso.guard.ts`, `acceso.controller.ts`, `seguridad.controller.ts`, `sesiones.service.ts`, `bloqueo.ts`, `contrasenas.ts` | Bd, Cifrado, Correos | `/acceso/*`, `/yo`, `/2fa/*`, `/sesiones` |
+| Cifrado | `cifrado.service.ts` | env CLAVES_CIFRADO | AES-256-GCM con rotación |
+| Correo | `correo.service.ts` | SMTP_* | recuperar contraseña, invitaciones |
 | Empresa | `empresa/empresa.controller.ts` | Bd, Acceso | `/empresa`, `/usuarios`, `/invitaciones` |
 | Jornada | `jornada/jornada.controller.ts` | Bd, Acceso, `fichar()` SQL | `/fichaje`, `/jornadas`, `/equipo/estado`, `/auditoria` |
 | Ausencias | `ausencias/ausencias.controller.ts` | Bd, Acceso | `/ausencias` |

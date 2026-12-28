@@ -120,3 +120,6 @@ input, select, textarea {
 dialog { border: 0; border-radius: var(--radio); padding: 20px; width: min(92vw, 420px); background: var(--tarjeta); color: var(--texto); }
 dialog::backdrop { background: rgba(0,0,0,.4); }
 .aviso-flotante { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); background: #0f172a; color: #fff; padding: 10px 16px; border-radius: 10px; z-index: 10; font-size: .9rem; }
+
+[hidden] { display: none !important; }
+.clave-manual { font-family: ui-monospace, monospace; font-size: .95rem; letter-spacing: 1px; word-break: break-all; user-select: all; }

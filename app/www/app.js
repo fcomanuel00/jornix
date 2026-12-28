@@ -8,6 +8,9 @@ const CLAVE_PERFIL = 'jornix_perfil';
 const CLAVE_FICHAJE = 'jornix_fichaje';
 const CLAVE_COLA = 'jornix_cola';
 const CLAVE_INVITACION = 'jornix_invitacion';
+const CLAVE_DISPOSITIVO = 'jornix_dispositivo';
+
+const leerCookie = (nombre) => document.cookie.split('; ').map((c) => c.split('=')).find(([k]) => k === nombre)?.[1];
 
 class ErrorApi extends Error { constructor(mensaje, estado) { super(mensaje); this.estado = estado; } }
 
@@ -16,16 +19,26 @@ async function api(ruta, { metodo = 'GET', cuerpo, parametros, crudo } = {}) {
   const url = new URL(URL_API + ruta, location.href);
   if (parametros) Object.entries(parametros).forEach(([k, v]) => v != null && url.searchParams.set(k, v));
   const cabeceras = {};
-  const token = localStorage.getItem(CLAVE_TOKEN);
-  if (token) cabeceras.Authorization = 'Bearer ' + token;
+  if (esNativa) {
+    // App Android: otro origen, sin cookies; el token se guarda en el móvil
+    cabeceras['x-cliente'] = 'app';
+    const token = localStorage.getItem(CLAVE_TOKEN);
+    if (token) cabeceras.Authorization = 'Bearer ' + token;
+  } else {
+    // Web: la sesión va en una cookie HttpOnly que el JS no puede leer; solo se reenvía el token CSRF
+    const csrf = leerCookie('jornix_csrf');
+    if (csrf) cabeceras['x-csrf-token'] = csrf;
+  }
   if (cuerpo && !(cuerpo instanceof FormData)) { cabeceras['Content-Type'] = 'application/json'; cuerpo = JSON.stringify(cuerpo); }
   let res;
   try { res = await fetch(url, { method: metodo, headers: cabeceras, body: cuerpo }); }
   catch { throw new ErrorApi('Sin conexión con el servidor', 0); }
-  if (res.status === 401 && token && !ruta.startsWith('/acceso/')) { cerrarSesion(true); throw new ErrorApi('Tu sesión ha caducado', 401); }
+  if (res.status === 401 && E.sesion && !ruta.startsWith('/acceso/')) { cerrarSesion(true); throw new ErrorApi('Tu sesión ha caducado', 401); }
   if (!res.ok) {
     let mensaje = res.statusText;
     try { const j = await res.json(); mensaje = Array.isArray(j.message) ? j.message[0] : j.message || mensaje; } catch {}
+    // El servidor exige un paso de seguridad pendiente (código del autenticador, activarlo o cambiar la contraseña)
+    if (res.status === 403 && /^(Falta el código|Debes activar|Debes cambiar)/.test(mensaje) && E.sesion) { E.sesion = false; enrutar(); }
     throw new ErrorApi(mensaje, res.status);
   }
   if (crudo) return res;
@@ -88,7 +101,7 @@ const msEnPausa = (jornada, pausas) => pausas.filter((p) => p.jornada_id === jor
 
 // ───────── Estado ─────────
 const E = {
-  token: null, usuario: null, empresa: null, miembros: [],
+  sesion: false, usuario: null, empresa: null, miembros: [],
   vista: 'fichar', jornadaAbierta: null, pausas: [], jornadasHoy: [],
   historial: { periodo: 'semana', referencia: new Date(), usuarioId: null },
   anioAusencias: new Date().getFullYear(), tipoArchivo: 'nomina',
@@ -153,7 +166,7 @@ function comprobarSubida(archivo) {
 const cola = () => JSON.parse(localStorage.getItem(CLAVE_COLA) || '[]');
 const guardarCola = (c) => localStorage.setItem(CLAVE_COLA, JSON.stringify(c));
 async function vaciarCola() {
-  const c = cola(); if (!c.length || !navigator.onLine || !E.token) return;
+  const c = cola(); if (!c.length || !navigator.onLine || !E.sesion) return;
   while (c.length) {
     const fichaje = c[0];
     try { await api('/fichaje', { metodo: 'POST', cuerpo: { accion: fichaje.accion, momento: fichaje.momento } }); }
@@ -170,30 +183,39 @@ window.addEventListener('offline', actualizarConexion);
 // ───────── Arranque y sesión ─────────
 async function arrancar() {
   actualizarConexion();
-  E.token = localStorage.getItem(CLAVE_TOKEN);
+  const params = new URLSearchParams(location.search);
+  if (params.get('restablecer')) return pintarRestablecer(params.get('restablecer'));
   await enrutar();
 }
 
-function guardarToken(t) { E.token = t; localStorage.setItem(CLAVE_TOKEN, t); }
+/** Solo la app Android guarda el token (la web usa una cookie HttpOnly). */
+function guardarToken(t) { if (esNativa && t) localStorage.setItem(CLAVE_TOKEN, t); }
 
 function cerrarSesion(caducada = false) {
+  if (!caducada) api('/acceso/salir', { metodo: 'POST' }).catch(() => {});
   [CLAVE_TOKEN, CLAVE_PERFIL, CLAVE_FICHAJE].forEach((k) => localStorage.removeItem(k));
-  Object.assign(E, { token: null, usuario: null, empresa: null, miembros: [], jornadasHoy: [], pausas: [], jornadaAbierta: null, vista: 'fichar' });
+  Object.assign(E, { sesion: false, usuario: null, empresa: null, miembros: [], jornadasHoy: [], pausas: [], jornadaAbierta: null, vista: 'fichar' });
   clearInterval(temporizador);
   pintarAcceso();
   if (caducada) avisar('Tu sesión ha caducado. Vuelve a entrar.');
 }
 
 async function enrutar() {
-  if (!E.token) return pintarAcceso();
+  if (esNativa && !localStorage.getItem(CLAVE_TOKEN)) return pintarAcceso();
   let yo;
   try { yo = await api('/yo'); }
   catch (e) {
-    if (!esErrorDeRed(e)) return;
+    if (e.estado === 401) return pintarAcceso();
+    if (!esErrorDeRed(e)) return mostrar(`<div class="tarjeta">${escapar(textoError(e))}</div>`);
     const guardado = JSON.parse(localStorage.getItem(CLAVE_PERFIL) || 'null');
-    if (guardado) { Object.assign(E, guardado); return iniciarApp(); }
+    if (guardado) { E.sesion = true; Object.assign(E, guardado); return iniciarApp(); }
     return mostrar(`<div class="tarjeta centro">Sin conexión. Vuelve a intentarlo cuando tengas red.</div>`);
   }
+  E.sesion = true; E.usuario = null;
+  // Pasos de seguridad pendientes antes de dejar entrar
+  if (yo.fase === 'pendiente_2fa') return pintarVerificar2fa();
+  if (yo.fase === 'configurar_2fa') return pintarConfigurar2fa();
+  if (yo.debeCambiarContrasena) return pintarCambioObligatorio();
   E.usuario = yo.usuario; E.empresa = yo.empresa;
   await cargarMiembros();
   localStorage.setItem(CLAVE_PERFIL, JSON.stringify({ usuario: E.usuario, empresa: E.empresa, miembros: E.miembros }));
@@ -238,16 +260,17 @@ function pintarAcceso(modo = 'entrar') {
         <label>Tu nombre y apellidos<input name="nombreCompleto" required autocomplete="name"></label>
         <label>DNI/NIE<input name="dni"></label>` : ''}
       <label>Email<input type="email" name="email" required autocomplete="email"></label>
-      <label>Contraseña<input type="password" name="contrasena" required minlength="${modo === 'entrar' ? 1 : 12}" autocomplete="${modo === 'entrar' ? 'current-password' : 'new-password'}"></label>
+      <label>Contraseña${modo === 'entrar' ? '' : ' <small class="tenue">(12 caracteres o más)</small>'}<input type="password" name="contrasena" required minlength="${modo === 'entrar' ? 1 : 12}" maxlength="128" autocomplete="${modo === 'entrar' ? 'current-password' : 'new-password'}"></label>
       <p class="error"></p>
       <button class="boton principal completo">${modo === 'entrar' ? 'Entrar' : 'Crear cuenta'}</button>
     </form>
     <div class="centro margen-arriba">
-      ${modo === 'entrar' ? '<button class="enlace" data-modo="registro">Crear cuenta nueva</button><br><span class="tenue peq">¿Olvidaste la contraseña? Pide a tu administrador que te asigne una nueva.</span>'
+      ${modo === 'entrar' ? '<button class="enlace" data-modo="registro">Crear cuenta nueva</button><br><button class="enlace" id="olvido">He olvidado mi contraseña</button>'
         : '<button class="enlace" data-modo="entrar">Ya tengo cuenta</button>'}
     </div>
   </div>`, () => {
     $$('[data-modo]').forEach((b) => (b.onclick = () => pintarAcceso(b.dataset.modo)));
+    if ($('#olvido')) $('#olvido').onclick = pintarOlvido;
     let pestana = invitacion ? 'unirse' : 'crear';
     const sincronizar = () => {
       $$('#segmentoAlta button').forEach((b) => b.classList.toggle('activo', b.dataset.pestana === pestana));
@@ -262,7 +285,7 @@ function pintarAcceso(modo = 'entrar') {
       const error = $('.error'), boton = $('button.principal', ev.target); boton.disabled = true; error.textContent = '';
       try {
         let r;
-        if (modo === 'entrar') r = await api('/acceso/entrar', { metodo: 'POST', cuerpo: { email: f.email, contrasena: f.contrasena } });
+        if (modo === 'entrar') r = await api('/acceso/entrar', { metodo: 'POST', cuerpo: { email: f.email, contrasena: f.contrasena, dispositivo: (esNativa && localStorage.getItem(CLAVE_DISPOSITIVO)) || undefined } });
         else {
           if (pestana === 'unirse' && !f.codigo) throw new Error('Escribe el código de invitación');
           if (pestana === 'crear' && !f.nombreEmpresa) throw new Error('Escribe el nombre de la empresa');
@@ -276,6 +299,174 @@ function pintarAcceso(modo = 'entrar') {
       } catch (e) { error.textContent = textoError(e); } finally { boton.disabled = false; }
     };
   });
+}
+
+
+// ───────── Seguridad: autenticador, recuperar contraseña, cambio obligatorio ─────────
+const tarjetaSeguridad = (titulo, cuerpo) => `<div class="tarjeta acceso"><div class="logotipo">🔐</div><h2 class="centro">${titulo}</h2>${cuerpo}</div>`;
+
+function pintarVerificar2fa() {
+  mostrar(tarjetaSeguridad('Verificación en dos pasos', `
+    <form id="formCodigo">
+      <p class="tenue peq">Abre tu app de autenticación (Google Authenticator, Microsoft Authenticator…) y escribe el código de 6 cifras.</p>
+      <label id="etiquetaCodigo">Código<input name="codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="20" required autofocus></label>
+      <label class="fila"><input type="checkbox" name="confiar" style="width:auto"> <span class="relleno">Recordar este dispositivo 90 días</span></label>
+      <p class="error"></p>
+      <button class="boton principal completo">Verificar</button>
+    </form>
+    <div class="centro margen-arriba"><button class="enlace" id="usarRecuperacion">Usar un código de recuperación</button><br><button class="enlace" id="cancelar2fa">Cancelar</button></div>`), () => {
+    let recuperacion = false;
+    $('#usarRecuperacion').onclick = () => {
+      recuperacion = !recuperacion;
+      $('#etiquetaCodigo').firstChild.textContent = recuperacion ? 'Código de recuperación' : 'Código';
+      $('#usarRecuperacion').textContent = recuperacion ? 'Usar el código del autenticador' : 'Usar un código de recuperación';
+    };
+    $('#cancelar2fa').onclick = () => cerrarSesion();
+    $('#formCodigo').onsubmit = async (ev) => {
+      ev.preventDefault();
+      const f = new FormData(ev.target), error = $('.error'), boton = $('button.principal'); boton.disabled = true; error.textContent = '';
+      try {
+        const r = await api('/2fa/verificar', { metodo: 'POST', cuerpo: { [recuperacion ? 'codigoRecuperacion' : 'codigo']: f.get('codigo').trim(), confiar: f.get('confiar') === 'on' } });
+        if (esNativa && r.dispositivo) localStorage.setItem(CLAVE_DISPOSITIVO, r.dispositivo);
+        if (recuperacion && r.codigosRestantes <= 3) avisar(`Te quedan ${r.codigosRestantes} códigos de recuperación`, 5000);
+        await enrutar();
+      } catch (e) { error.textContent = textoError(e); } finally { boton.disabled = false; }
+    };
+  });
+}
+
+async function pintarConfigurar2fa() {
+  let datos;
+  try { datos = await api('/2fa/preparar', { metodo: 'POST' }); }
+  catch (e) { return mostrar(`<div class="tarjeta">${escapar(textoError(e))}</div>`); }
+  mostrar(tarjetaSeguridad('Activa el autenticador', `
+    <p class="tenue peq">${E.usuario ? '' : 'Los administradores deben proteger su cuenta con un segundo paso. '}1) Instala Google Authenticator o Microsoft Authenticator. 2) Escanea este código QR. 3) Escribe el código que te muestra.</p>
+    <div class="centro"><img src="${datos.qr}" alt="Código QR del autenticador" width="220" height="220" style="max-width:100%"></div>
+    <p class="tenue peq centro">¿No puedes escanearlo? Clave manual:<br><code class="clave-manual">${escapar(datos.secreto)}</code></p>
+    <form id="formActivar"><label>Código de 6 cifras<input name="codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required></label>
+      <p class="error"></p><button class="boton principal completo">Activar</button></form>
+    <div class="centro margen-arriba"><button class="enlace" id="cancelar2fa">Cancelar</button></div>`), () => {
+    $('#cancelar2fa').onclick = () => (E.usuario ? vistaMas() : cerrarSesion());
+    $('#formActivar').onsubmit = async (ev) => {
+      ev.preventDefault();
+      const error = $('.error'), boton = $('button.principal'); boton.disabled = true; error.textContent = '';
+      try {
+        const r = await api('/2fa/activar', { metodo: 'POST', cuerpo: { codigo: new FormData(ev.target).get('codigo').trim() } });
+        mostrarCodigosRecuperacion(r.codigosRecuperacion);
+      } catch (e) { error.textContent = textoError(e); } finally { boton.disabled = false; }
+    };
+  });
+}
+
+function mostrarCodigosRecuperacion(codigos) {
+  mostrar(tarjetaSeguridad('Guarda tus códigos de recuperación', `
+    <p class="tenue peq">Si pierdes el móvil, cada uno de estos códigos te deja entrar <b>una sola vez</b>. Guárdalos en un lugar seguro: no se volverán a mostrar.</p>
+    <div class="codigo" style="font-size:1.05rem;line-height:1.8">${codigos.map(escapar).join('<br>')}</div>
+    <div class="fila hueco margen-arriba"><button class="boton completo" id="copiarCodigos">Copiar</button><button class="boton completo" id="descargarCodigos">Descargar</button></div>
+    <label class="fila margen-arriba"><input type="checkbox" id="guardados" style="width:auto"> <span class="relleno">Ya los he guardado</span></label>
+    <button class="boton principal completo margen-arriba" id="continuar" disabled>Continuar</button>`), () => {
+    const texto = 'Códigos de recuperación de Jornix\n\n' + codigos.join('\n') + '\n';
+    $('#copiarCodigos').onclick = async () => { await navigator.clipboard.writeText(texto).catch(() => {}); avisar('Copiados'); };
+    $('#descargarCodigos').onclick = () => guardarArchivo('jornix-codigos-recuperacion.txt', new Blob([texto], { type: 'text/plain' })).catch((e) => avisar(textoError(e)));
+    $('#guardados').onchange = (ev) => ($('#continuar').disabled = !ev.target.checked);
+    $('#continuar').onclick = () => (E.usuario ? vistaMas() : enrutar());
+  });
+}
+
+function pintarCambioObligatorio() {
+  mostrar(tarjetaSeguridad('Cambia tu contraseña', `
+    <p class="tenue peq">Por seguridad, las contraseñas deben tener al menos 12 caracteres. Elige una nueva para seguir.</p>
+    <form id="formCambio">
+      <label>Contraseña actual<input type="password" name="actual" required autocomplete="current-password"></label>
+      <label>Contraseña nueva<input type="password" name="nueva" required minlength="12" maxlength="128" autocomplete="new-password"></label>
+      <label>Repite la nueva<input type="password" name="repetir" required minlength="12" maxlength="128" autocomplete="new-password"></label>
+      <p class="error"></p><button class="boton principal completo">Cambiar contraseña</button>
+    </form><div class="centro margen-arriba"><button class="enlace" id="cancelarCambio">Salir</button></div>`), () => {
+    $('#cancelarCambio').onclick = () => cerrarSesion();
+    $('#formCambio').onsubmit = async (ev) => {
+      ev.preventDefault();
+      const f = new FormData(ev.target), error = $('.error'), boton = $('button.principal'); boton.disabled = true; error.textContent = '';
+      try {
+        if (f.get('nueva') !== f.get('repetir')) throw new Error('Las contraseñas nuevas no coinciden');
+        await api('/yo', { metodo: 'PATCH', cuerpo: { contrasenaActual: f.get('actual'), contrasenaNueva: f.get('nueva') } });
+        avisar('Contraseña cambiada'); await enrutar();
+      } catch (e) { error.textContent = textoError(e); } finally { boton.disabled = false; }
+    };
+  });
+}
+
+function pintarOlvido() {
+  mostrar(tarjetaSeguridad('Recuperar contraseña', `
+    <form id="formOlvido"><p class="tenue peq">Escribe tu email y te enviaremos un enlace (válido 1 hora) para elegir una contraseña nueva.</p>
+      <label>Email<input type="email" name="email" required autocomplete="email"></label>
+      <p class="error"></p><button class="boton principal completo">Enviar enlace</button></form>
+    <div class="centro margen-arriba"><button class="enlace" id="volver">Volver</button></div>`), () => {
+    $('#volver').onclick = () => pintarAcceso();
+    $('#formOlvido').onsubmit = async (ev) => {
+      ev.preventDefault();
+      const error = $('.error'), boton = $('button.principal'); boton.disabled = true; error.textContent = '';
+      try {
+        const r = await api('/acceso/olvido', { metodo: 'POST', cuerpo: { email: new FormData(ev.target).get('email') } });
+        $('#formOlvido').innerHTML = `<p>${escapar(r.mensaje)}</p>`;
+      } catch (e) { error.textContent = textoError(e); boton.disabled = false; }
+    };
+  });
+}
+
+function pintarRestablecer(token) {
+  history.replaceState(null, '', location.pathname);
+  mostrar(tarjetaSeguridad('Elige tu nueva contraseña', `
+    <form id="formRestablecer">
+      <label>Contraseña nueva <small class="tenue">(12 caracteres o más)</small><input type="password" name="nueva" required minlength="12" maxlength="128" autocomplete="new-password"></label>
+      <label>Repítela<input type="password" name="repetir" required minlength="12" maxlength="128" autocomplete="new-password"></label>
+      <p class="error"></p><button class="boton principal completo">Guardar contraseña</button>
+    </form>`), () => {
+    $('#formRestablecer').onsubmit = async (ev) => {
+      ev.preventDefault();
+      const f = new FormData(ev.target), error = $('.error'), boton = $('button.principal'); boton.disabled = true; error.textContent = '';
+      try {
+        if (f.get('nueva') !== f.get('repetir')) throw new Error('Las contraseñas no coinciden');
+        await api('/acceso/restablecer', { metodo: 'POST', cuerpo: { token, contrasenaNueva: f.get('nueva') } });
+        await enrutar(); avisar('Contraseña cambiada. Ya puedes entrar.', 4000);
+      } catch (e) { error.textContent = textoError(e); boton.disabled = false; }
+    };
+  });
+}
+
+/** Tarjeta «Seguridad» de la vista Más: autenticador y sesiones abiertas. */
+async function pintarSeguridad() {
+  const caja = $('#cajaSeguridad'); if (!caja) return;
+  const [dosFa, sesiones] = await Promise.all([api('/2fa').catch(() => null), api('/sesiones').catch(() => [])]);
+  if (!dosFa) { caja.innerHTML = '<p class="tenue peq">Sin conexión</p>'; return; }
+  caja.innerHTML = `
+    <div class="elemento"><div class="crece"><div class="titulo">Autenticador (2 pasos)</div>
+      <small class="tenue">${dosFa.activo ? `Activado · ${dosFa.codigosRestantes} códigos de recuperación sin usar` : 'Desactivado'}${dosFa.obligatorio ? ' · obligatorio para administradores' : ''}</small></div>
+      ${dosFa.activo ? '<button class="boton" id="codigosNuevos">Códigos nuevos</button>' : '<button class="boton principal" id="activar2fa">Activar</button>'}</div>
+    ${dosFa.activo && !dosFa.obligatorio ? '<button class="enlace" id="quitar2fa">Desactivar el autenticador</button>' : ''}
+    <h3 class="margen-arriba">Sesiones abiertas</h3>
+    ${sesiones.map((x) => `<div class="elemento"><div class="crece"><div class="titulo">${x.actual ? 'Este dispositivo' : escapar(nombreDispositivo(x.agente))}</div>
+      <small class="tenue">Último uso ${new Date(x.ultimo_uso).toLocaleString('es-ES')} · ${escapar(x.ip || '')}</small></div>
+      ${x.actual ? '' : `<button class="boton" data-cerrar="${x.id}">Cerrar</button>`}</div>`).join('')}
+    ${sesiones.length > 1 ? '<button class="boton completo" id="cerrarOtras">Cerrar todas las demás</button>' : ''}`;
+  const confirmar = (titulo, aceptar) => abrirDialogo(`<h2>${titulo}</h2>
+    <label>Contraseña<input type="password" name="contrasena" required autocomplete="current-password"></label>
+    <label>Código del autenticador<input name="codigo" inputmode="numeric" autocomplete="one-time-code" required></label>${botonesDialogo()}`,
+    async (_b, f) => { await aceptar({ contrasena: f.get('contrasena'), codigo: f.get('codigo').trim() }); });
+  if ($('#activar2fa')) $('#activar2fa').onclick = pintarConfigurar2fa;
+  if ($('#codigosNuevos')) $('#codigosNuevos').onclick = () => confirmar('Generar códigos de recuperación nuevos', async (c) => {
+    const r = await api('/2fa/codigos', { metodo: 'POST', cuerpo: c }); setTimeout(() => mostrarCodigosRecuperacion(r.codigosRecuperacion), 50);
+  });
+  if ($('#quitar2fa')) $('#quitar2fa').onclick = () => confirmar('Desactivar el autenticador', async (c) => { await api('/2fa/desactivar', { metodo: 'POST', cuerpo: c }); avisar('Autenticador desactivado'); pintarSeguridad(); });
+  $$('[data-cerrar]').forEach((b) => (b.onclick = async () => { await api('/sesiones/' + b.dataset.cerrar, { metodo: 'DELETE' }).catch((e) => avisar(textoError(e))); pintarSeguridad(); }));
+  if ($('#cerrarOtras')) $('#cerrarOtras').onclick = async () => { await api('/sesiones', { metodo: 'DELETE' }); avisar('Sesiones cerradas'); pintarSeguridad(); };
+}
+function nombreDispositivo(agente = '') {
+  if (/Android/i.test(agente)) return 'Móvil Android';
+  if (/iPhone|iPad/i.test(agente)) return 'iPhone / iPad';
+  if (/Windows/i.test(agente)) return 'Windows';
+  if (/Mac/i.test(agente)) return 'Mac';
+  if (/Linux/i.test(agente)) return 'Linux';
+  return 'Otro dispositivo';
 }
 
 // ───────── Navegación ─────────
@@ -691,6 +882,7 @@ async function vistaMas() {
     <div id="listaEquipo" class="margen-arriba">Cargando…</div>
   </div>
   <div class="tarjeta"><button class="boton completo" id="verAuditoria">Ver auditoría de cambios</button></div>` : ''}
+  <div class="tarjeta"><h2>Seguridad</h2><div id="cajaSeguridad">Cargando…</div></div>
   <div class="tarjeta"><button class="boton peligro completo" id="salir">Cerrar sesión</button></div>
   <p class="tenue peq centro">Jornix v1.0</p>`, () => {
     $('#formPerfil').onsubmit = async (ev) => {
@@ -699,11 +891,12 @@ async function vistaMas() {
       if (f.contrasenaNueva) Object.assign(cuerpo, { contrasenaActual: f.contrasenaActual, contrasenaNueva: f.contrasenaNueva });
       try {
         const r = await api('/yo', { metodo: 'PATCH', cuerpo });
-        E.usuario = r.usuario; if (r.token) guardarToken(r.token);
-        await cargarMiembros(); avisar(r.token ? 'Contraseña cambiada' : 'Perfil guardado'); vistaMas();
+        E.usuario = r.usuario;
+        await cargarMiembros(); avisar(r.contrasenaCambiada ? 'Contraseña cambiada. Las demás sesiones se han cerrado.' : 'Perfil guardado'); vistaMas();
       } catch (e) { avisar(textoError(e)); }
     };
     $('#salir').onclick = () => cerrarSesion();
+    pintarSeguridad();
     if (!esAdmin()) return;
     $('#formEmpresa').onsubmit = async (ev) => {
       ev.preventDefault(); const f = new FormData(ev.target);
@@ -751,8 +944,10 @@ async function pintarEquipo() {
       <label>Rol<select name="rol"><option value="empleado" ${m.rol === 'empleado' ? 'selected' : ''}>Empleado</option><option value="admin" ${m.rol === 'admin' ? 'selected' : ''}>Administrador</option></select></label>
       <label>Estado<select name="activo"><option value="true" ${m.activo ? 'selected' : ''}>Activo</option><option value="false" ${!m.activo ? 'selected' : ''}>Desactivado (baja)</option></select></label>
       <label>Nueva contraseña (opcional)<input type="password" name="contrasena" minlength="12" maxlength="128" autocomplete="new-password"></label>
+      ${m.totp_activo ? '<label class="fila"><input type="checkbox" name="restablecer2fa" style="width:auto"> <span class="relleno">Quitar su autenticador (perdió el móvil)</span></label>' : ''}
+      <p class="tenue peq">Cambiar la contraseña, el rol o quitar el autenticador cierra todas sus sesiones. Con contraseña nueva, deberá cambiarla al entrar.</p>
       ${botonesDialogo()}`, async (_b, f) => {
-      await api('/usuarios/' + m.id, { metodo: 'PATCH', cuerpo: { rol: f.get('rol'), activo: f.get('activo') === 'true', contrasena: f.get('contrasena') || undefined } });
+      await api('/usuarios/' + m.id, { metodo: 'PATCH', cuerpo: { rol: f.get('rol'), activo: f.get('activo') === 'true', contrasena: f.get('contrasena') || undefined, restablecer_2fa: f.get('restablecer2fa') === 'on' || undefined } });
       avisar('Guardado'); pintarEquipo();
     });
   }));
@@ -760,15 +955,16 @@ async function pintarEquipo() {
 
 async function invitar() {
   abrirDialogo(`<h2>Invitar al equipo</h2><label>Rol<select name="rol"><option value="empleado">Empleado</option><option value="admin">Administrador</option></select></label>
-    <p class="tenue peq">Se genera un código de un solo uso válido 14 días.</p>${botonesDialogo()}`, async (_b, f) => {
-    const { codigo } = await api('/invitaciones', { metodo: 'POST', cuerpo: { rol: f.get('rol') } });
-    const enlace = `${configuracion.URL_WEB || location.origin + location.pathname}?codigo=${codigo}`;
-    setTimeout(() => abrirDialogo(`<h2>Código de invitación</h2><div class="codigo">${escapar(codigo)}</div>
-      <p class="peq tenue">Envíale este enlace. Se registra con su email y entra directamente en tu empresa:</p>
+    <label>Email (opcional)<input type="email" name="email" autocomplete="off"></label>
+    <p class="tenue peq">Se crea un enlace de un solo uso válido 72 horas; la persona elige su propia contraseña. Si escribes su email, se lo enviamos y solo ese email podrá usarlo.</p>${botonesDialogo()}`, async (_b, f) => {
+    const inv = await api('/invitaciones', { metodo: 'POST', cuerpo: { rol: f.get('rol'), email: f.get('email') || undefined } });
+    const enlace = `${configuracion.URL_WEB || location.origin + location.pathname}?codigo=${inv.codigo}`;
+    setTimeout(() => abrirDialogo(`<h2>Invitación creada</h2>${inv.email ? `<p class="peq tenue">Enviada a ${escapar(inv.email)}.</p>` : ''}
+      <p class="peq tenue">Envía este enlace (caduca en 72 horas y solo vale una vez):</p>
       <input readonly value="${escapar(enlace)}" onclick="this.select()">
       <div class="fila hueco margen-arriba"><span class="relleno"></span><button class="boton" value="compartir">Compartir</button><button class="boton principal" value="cancelar">Cerrar</button></div>`,
     async (boton) => {
-      const texto = `Únete a ${E.empresa.nombre} en Jornix: ${enlace} (código ${codigo})`;
+      const texto = `Únete a ${E.empresa.nombre} en Jornix: ${enlace}`;
       if (boton === 'compartir') {
         if (esNativa) await pluginNativo('Share').share({ text: texto });
         else if (navigator.share) await navigator.share({ text: texto }).catch(() => {});

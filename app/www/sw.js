@@ -1,5 +1,5 @@
 // Service worker de Jornix: la interfaz funciona sin conexión; los datos siempre van a la red.
-const VERSION = 'jornix-v1.1.0';
+const VERSION = 'jornix-v1.2.0';
 const ARCHIVOS_BASE = ['./', 'index.html', 'estilos.css', 'app.js', 'configuracion.js', 'manifest.webmanifest',
   'vendor/jspdf.umd.min.js', 'vendor/jspdf.plugin.autotable.min.js', 'iconos/icono-192.png', 'iconos/icono-512.png'];
 

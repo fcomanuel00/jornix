@@ -48,7 +48,7 @@ cd api
 DATABASE_URL=postgres://... JWT_SECRET=... NODE_ENV=test npm test
 ```
 
-17 pruebas de extremo a extremo contra PostgreSQL real: alta, invitaciones, permisos, fichaje completo, modo offline, auditoría, ausencias, nóminas/documentos **aislamiento entre empresas** y la regla de responder 404 (no 403) si un recurso no es tuyo. Se ejecutan en GitHub Actions en cada cambio de `api/`.
+26 pruebas de extremo a extremo contra PostgreSQL real: alta, invitaciones, permisos, fichaje completo, modo offline, auditoría, ausencias, nóminas/documentos **aislamiento entre empresas** y la regla de responder 404 (no 403) si un recurso no es tuyo. Se ejecutan en GitHub Actions en cada cambio de `api/`.
 
 ## APK Android
 
@@ -74,14 +74,22 @@ Para tu propio servidor, sigue [deploy/README.md](deploy/README.md) (Docker + HT
 | `JWT_SECRET` | Clave de al menos 32 caracteres |
 | `CORS_ORIGINS` | Orígenes permitidos separados por comas. Para la app Android incluye `https://localhost` |
 | `PORT` | Puerto (por defecto 3000) |
+| `NODE_ENV` | `production` en el servidor (exige `CLAVES_CIFRADO`) |
+| `CLAVES_CIFRADO` | Claves AES-256-GCM `id:base64` separadas por comas; la última cifra, todas descifran |
+| `URL_WEB` | URL pública de la web (enlaces de los correos) |
+| `COOKIE_SEGURA` | `true` para marcar las cookies como Secure |
+| `SMTP_HOST`, `SMTP_PUERTO`, `SMTP_SEGURO`, `SMTP_USUARIO`, `SMTP_CLAVE`, `SMTP_DESDE` | Correo saliente (cualquier proveedor SMTP) |
 
 ## API (resumen)
 
 Todas bajo `/api`, con `Authorization: Bearer <token>` salvo registro, entrada y salud.
 
 ```
-POST /acceso/registro   POST /acceso/entrar   GET|PATCH /yo   GET /salud
-PATCH /empresa          GET /usuarios         PATCH /usuarios/:id     POST|GET /invitaciones
+POST /acceso/registro   POST /acceso/entrar   POST /acceso/salir   GET|PATCH /yo   GET /salud
+POST /acceso/olvido     POST /acceso/restablecer
+GET /2fa   POST /2fa/preparar|activar|verificar|desactivar|codigos
+GET|DELETE /sesiones    DELETE /sesiones/:id
+PATCH /empresa          GET /usuarios         PATCH /usuarios/:id     POST|GET /invitaciones   DELETE /invitaciones/:codigo
 POST /fichaje           GET /fichaje/hoy      GET|POST /jornadas      PATCH|DELETE /jornadas/:id
 GET /equipo/estado      GET /auditoria
 GET|POST /ausencias     PATCH|DELETE /ausencias/:id
@@ -94,7 +102,7 @@ GET|POST /documentos    GET /documentos/:id/archivo   DELETE /documentos/:id
 | Bloque | Qué contiene | Dónde |
 |---|---|---|
 | Base de datos | Tablas, triggers de auditoría y función `fichar()` | `api/migraciones/` |
-| Acceso | Registro, entrada, perfil, guard JWT | `api/src/acceso/` |
+| Acceso | Registro, entrada, sesiones, autenticador, recuperar contraseña | `api/src/acceso/` |
 | Empresa | Datos de empresa, usuarios e invitaciones | `api/src/empresa/` |
 | Jornada | Fichaje, jornadas, equipo y auditoría | `api/src/jornada/` |
 | Ausencias | Vacaciones, permisos y aprobación | `api/src/ausencias/` |
@@ -106,7 +114,6 @@ GET|POST /documentos    GET /documentos/:id/archivo   DELETE /documentos/:id
 
 ## Pendiente / siguientes pasos
 
-- Recuperar contraseña por email (hoy la reasigna el administrador).
 - Firma del empleado en el registro mensual y notificaciones push.
 - Planes de pago del SaaS (Stripe) y panel de superadministrador.
 - APK firmado para Google Play (hoy se genera APK *debug*, instalable directamente).
