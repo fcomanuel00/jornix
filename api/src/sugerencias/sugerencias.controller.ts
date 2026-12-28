@@ -1,0 +1,41 @@
+import { Body, Controller, Get, Post } from '@nestjs/common';
+import { IsIn, IsOptional, IsString, Length, MaxLength } from 'class-validator';
+import { Bd } from '../bd.service.js';
+import { type UsuarioSesion, SiempreEscribible, UsuarioActual } from '../acceso/acceso.guard.js';
+import { anotarFallo, comprobarBloqueo } from '../acceso/bloqueo.js';
+import { Avisos } from '../avisos/avisos.service.js';
+
+class SugerenciaDto {
+  @IsIn(['mejora', 'error', 'idea']) tipo: 'mejora' | 'error' | 'idea';
+  @IsString() @Length(3, 120, { message: 'El título debe tener entre 3 y 120 caracteres' }) titulo: string;
+  @IsString() @Length(3, 4000, { message: 'Cuéntanos algo más en la descripción' }) descripcion: string;
+  /** Pantalla desde la que se envía (se rellena sola). */
+  @IsOptional() @IsString() @MaxLength(60) pantalla?: string;
+}
+
+const MAX_POR_HORA = 5;
+
+/** Botón «💡 Sugerir una mejora» de la cabecera. */
+@Controller('sugerencias')
+export class SugerenciasController {
+  constructor(private readonly bd: Bd, private readonly avisos: Avisos) {}
+
+  @Post()
+  @SiempreEscribible()
+  async crear(@UsuarioActual() ua: UsuarioSesion, @Body() dto: SugerenciaDto) {
+    // Antispam: 5 por hora y persona
+    const limite = [{ clave: `sugerencia:${ua.id}`, limite: MAX_POR_HORA }];
+    await comprobarBloqueo(this.bd, limite.map((l) => l.clave));
+    await anotarFallo(this.bd, limite, 60);
+    const s = await this.bd.una(
+      `insert into sugerencias (empresa_id, usuario_id, tipo, titulo, descripcion, pantalla) values ($1,$2,$3,$4,$5,$6) returning id, tipo, titulo, estado, creado_en`,
+      [ua.empresaId, ua.id, dto.tipo, dto.titulo.trim(), dto.descripcion.trim(), dto.pantalla ?? null]);
+    await this.avisos.aSuperadmins({ tipo: 'sugerencia_nueva', titulo: `Sugerencia nueva: ${s.titulo}`, enlace: 'sugerencias', email: true });
+    return s;
+  }
+
+  @Get('mias')
+  mias(@UsuarioActual() ua: UsuarioSesion) {
+    return this.bd.consulta('select id, tipo, titulo, descripcion, estado, respuesta, creado_en, actualizado_en from sugerencias where usuario_id = $1 order by creado_en desc limit 100', [ua.id]);
+  }
+}

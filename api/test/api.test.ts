@@ -9,6 +9,7 @@ import { crearApp } from '../src/main.js';
 import { Bd } from '../src/bd.service.js';
 import { Cifrado } from '../src/cifrado.service.js';
 import { Correos } from '../src/correo.service.js';
+import { cifrarContrasena } from '../src/acceso/contrasenas.js';
 
 let app: INestApplication;
 let base = '';
@@ -47,7 +48,7 @@ async function activar2fa(token: string) {
 /** Alta de una empresa nueva con su administrador y el autenticador ya activado. */
 async function nuevaEmpresa(etiqueta: string) {
   const email = `${etiqueta}.${unico}@prueba.es`;
-  const r = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'crear', email, contrasena: 'secreto-largo-123', nombreCompleto: `Admin ${etiqueta}`, nombreEmpresa: `Empresa ${etiqueta}` } });
+  const r = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'crear', aceptaCondiciones: true, email, contrasena: 'secreto-largo-123', nombreCompleto: `Admin ${etiqueta}`, nombreEmpresa: `Empresa ${etiqueta}` } });
   assert.equal(r.estado, 201, JSON.stringify(r.datos));
   const dobleFactor = await activar2fa(r.datos.token);
   return { email, token: r.datos.token as string, ...dobleFactor };
@@ -55,9 +56,41 @@ async function nuevaEmpresa(etiqueta: string) {
 async function nuevoEmpleado(tokenAdmin: string, etiqueta: string, email?: string) {
   const inv = await llamar('/invitaciones', { metodo: 'POST', token: tokenAdmin, cuerpo: { rol: 'empleado' } });
   const correo = email ?? `${etiqueta}.${unico}@prueba.es`;
-  const r = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'unirse', codigo: inv.datos.codigo, email: correo, contrasena: 'secreto-largo-123', nombreCompleto: `Emp ${etiqueta}` } });
+  const r = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'unirse', aceptaCondiciones: true, codigo: inv.datos.codigo, email: correo, contrasena: 'secreto-largo-123', nombreCompleto: `Emp ${etiqueta}` } });
   assert.equal(r.estado, 201, JSON.stringify(r.datos));
   return { email: correo, token: r.datos.token as string };
+}
+
+const CLAVE_SUPER = 'superadmin-clave-1234';
+/** Superadmin creado directamente en la BD (como hace el comando crear-superadmin) y con el autenticador activo. */
+async function nuevoSuperadmin(etiqueta: string) {
+  const bd = app.get(Bd);
+  const plataforma = (await bd.una('select id from empresas where es_plataforma'))
+    ?? (await bd.una(`insert into empresas (nombre, es_plataforma, estado, plan, prueba_hasta) values ('Plataforma Jornix', true, 'activa', 'empresa', null) returning id`));
+  const email = `super.${etiqueta}.${unico}@framarketing.test`;
+  await bd.consulta(`insert into usuarios (empresa_id, email, hash_contrasena, nombre_completo, rol) values ($1, $2, $3, 'Super Fran', 'superadmin')`, [plataforma.id, email, await cifrarContrasena(CLAVE_SUPER)]);
+  const r = await llamar('/acceso/entrar', { metodo: 'POST', cuerpo: { email, contrasena: CLAVE_SUPER } });
+  assert.equal(r.datos.fase, 'configurar_2fa', 'el superadmin también debe configurar el autenticador');
+  const dobleFactor = await activar2fa(r.datos.token);
+  return { email, token: r.datos.token as string, ...dobleFactor };
+}
+/** Entra como lo haría el navegador (cookies) y devuelve las cabeceras para seguir llamando. */
+async function entrarWeb(email: string, contrasena: string, secreto?: string) {
+  const r = await llamar('/acceso/entrar', { web: true, metodo: 'POST', cuerpo: { email, contrasena } });
+  const cookiesDe = (lista: string[]) => lista.map((c) => c.split(';')[0]);
+  let jar = new Map(cookiesDe(r.cookies).map((c) => [c.split('=')[0], c] as const));
+  const cabecera = () => [...jar.values()].join('; ');
+  const csrf = () => decodeURIComponent(jar.get('jornix_csrf')!.split('=')[1]);
+  if (r.datos.fase === 'pendiente_2fa') {
+    const v = await llamar('/2fa/verificar', { web: true, cookies: cabecera(), csrf: csrf(), metodo: 'POST', cuerpo: { codigo: await codigoNuevo(secreto!, email) } });
+    assert.equal(v.estado, 200);
+  }
+  return {
+    llamar: (ruta: string, op: Opciones = {}) => llamar(ruta, { ...op, web: true, cookies: cabecera(), csrf: csrf() }),
+    // Aplica las cookies nuevas que devuelva el servidor (p. ej. al entrar o salir de «entrar como»)
+    aplicar: (cookies: string[]) => { for (const c of cookiesDe(cookies)) jar.set(c.split('=')[0], c); },
+    cookies: cabecera,
+  };
 }
 
 const ctx: Record<string, any> = {};
@@ -71,7 +104,7 @@ before(async () => {
 after(async () => { await app.close(); });
 
 test('alta de empresa A con su administrador', async () => {
-  const r = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'crear', email: `admin.a.${unico}@prueba.es`, contrasena: 'secreto-largo-123', nombreCompleto: 'Ana Admin', dni: '1A', nombreEmpresa: 'Empresa A', cif: 'B1' } });
+  const r = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'crear', aceptaCondiciones: true, email: `admin.a.${unico}@prueba.es`, contrasena: 'secreto-largo-123', nombreCompleto: 'Ana Admin', dni: '1A', nombreEmpresa: 'Empresa A', cif: 'B1' } });
   assert.equal(r.estado, 201, JSON.stringify(r.datos));
   assert.equal(r.datos.fase, 'configurar_2fa', 'el administrador debe configurar el autenticador');
   ctx.adminA = r.datos.token;
@@ -84,22 +117,22 @@ test('alta de empresa A con su administrador', async () => {
 });
 
 test('email duplicado, contraseña corta y campos no previstos se rechazan', async () => {
-  const duplicado = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'crear', email: `ADMIN.a.${unico}@prueba.es`, contrasena: 'secreto-largo-123', nombreCompleto: 'Xavi', nombreEmpresa: 'Otra' } });
+  const duplicado = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'crear', aceptaCondiciones: true, email: `ADMIN.a.${unico}@prueba.es`, contrasena: 'secreto-largo-123', nombreCompleto: 'Xavi', nombreEmpresa: 'Otra' } });
   assert.equal(duplicado.estado, 409);
-  const corta = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'crear', email: `x.${unico}@prueba.es`, contrasena: '123', nombreCompleto: 'Xavi', nombreEmpresa: 'Otra' } });
+  const corta = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'crear', aceptaCondiciones: true, email: `x.${unico}@prueba.es`, contrasena: '123', nombreCompleto: 'Xavi', nombreEmpresa: 'Otra' } });
   assert.equal(corta.estado, 400);
-  const colado = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'crear', email: `y.${unico}@prueba.es`, contrasena: 'secreto-largo-123', nombreCompleto: 'Yago', nombreEmpresa: 'Otra', rol: 'admin' } });
+  const colado = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'crear', aceptaCondiciones: true, email: `y.${unico}@prueba.es`, contrasena: 'secreto-largo-123', nombreCompleto: 'Yago', nombreEmpresa: 'Otra', rol: 'admin' } });
   assert.equal(colado.estado, 400, 'campo rol no previsto');
 });
 
 test('invitación y alta de empleado', async () => {
   const inv = await llamar('/invitaciones', { metodo: 'POST', token: ctx.adminA, cuerpo: { rol: 'empleado' } });
   assert.equal(inv.estado, 201);
-  const r = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'unirse', codigo: inv.datos.codigo.toLowerCase(), email: `emp.a.${unico}@prueba.es`, contrasena: 'secreto-largo-123', nombreCompleto: 'Eva Empleada' } });
+  const r = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'unirse', aceptaCondiciones: true, codigo: inv.datos.codigo.toLowerCase(), email: `emp.a.${unico}@prueba.es`, contrasena: 'secreto-largo-123', nombreCompleto: 'Eva Empleada' } });
   assert.equal(r.estado, 201, JSON.stringify(r.datos));
   ctx.empA = r.datos.token;
   ctx.empAId = (await llamar('/yo', { token: ctx.empA })).datos.usuario.id;
-  const reusar = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'unirse', codigo: inv.datos.codigo, email: `otro.${unico}@prueba.es`, contrasena: 'secreto-largo-123', nombreCompleto: 'Otro' } });
+  const reusar = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'unirse', aceptaCondiciones: true, codigo: inv.datos.codigo, email: `otro.${unico}@prueba.es`, contrasena: 'secreto-largo-123', nombreCompleto: 'Otro' } });
   assert.equal(reusar.estado, 400, 'el código es de un solo uso');
 });
 
@@ -193,7 +226,7 @@ test('nóminas y documentos', async () => {
 });
 
 test('aislamiento entre empresas', async () => {
-  const r = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'crear', email: `admin.b.${unico}@prueba.es`, contrasena: 'secreto-largo-123', nombreCompleto: 'Bruno', nombreEmpresa: 'Empresa B' } });
+  const r = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'crear', aceptaCondiciones: true, email: `admin.b.${unico}@prueba.es`, contrasena: 'secreto-largo-123', nombreCompleto: 'Bruno', nombreEmpresa: 'Empresa B' } });
   assert.equal(r.estado, 201);
   await activar2fa(r.datos.token);
   const adminB = r.datos.token;
@@ -228,9 +261,9 @@ test('la contraseña se guarda con Argon2id y exige entre 12 y 128 caracteres', 
   const bd = app.get(Bd);
   const u = await bd.una('select hash_contrasena from usuarios where email = $1', [`admin.a.${unico}@prueba.es`]);
   assert.ok(u.hash_contrasena.startsWith('$argon2id$'));
-  const once = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'crear', email: `c.${unico}@prueba.es`, contrasena: '12345678901', nombreCompleto: 'Corta', nombreEmpresa: 'X1' } });
+  const once = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'crear', aceptaCondiciones: true, email: `c.${unico}@prueba.es`, contrasena: '12345678901', nombreCompleto: 'Corta', nombreEmpresa: 'X1' } });
   assert.equal(once.estado, 400);
-  const larga = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'crear', email: `l.${unico}@prueba.es`, contrasena: 'a'.repeat(129), nombreCompleto: 'Larga', nombreEmpresa: 'X2' } });
+  const larga = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'crear', aceptaCondiciones: true, email: `l.${unico}@prueba.es`, contrasena: 'a'.repeat(129), nombreCompleto: 'Larga', nombreEmpresa: 'X2' } });
   assert.equal(larga.estado, 400);
 });
 
@@ -272,7 +305,7 @@ test('salud responde sin sesión', async () => {
 
 test('un administrador sin autenticador no puede usar nada hasta configurarlo', async () => {
   const email = `sin2fa.${unico}@prueba.es`;
-  const r = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'crear', email, contrasena: 'secreto-largo-123', nombreCompleto: 'Sin Dos', nombreEmpresa: 'Empresa S' } });
+  const r = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'crear', aceptaCondiciones: true, email, contrasena: 'secreto-largo-123', nombreCompleto: 'Sin Dos', nombreEmpresa: 'Empresa S' } });
   assert.equal(r.datos.fase, 'configurar_2fa');
   assert.equal((await llamar(`/jornadas?${rango()}`, { token: r.datos.token })).estado, 403);
   assert.equal((await llamar('/usuarios', { token: r.datos.token })).estado, 403);
@@ -420,17 +453,17 @@ test('invitaciones: 72 horas, ligadas a un email si se indica, y se pueden anula
   assert.equal(inv.datos.codigo.length, 16);
   assert.equal(bandeja.length, 1);
   assert.ok(bandeja[0].texto.includes(`/?codigo=${inv.datos.codigo}`));
-  const otroEmail = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'unirse', codigo: inv.datos.codigo, email: `otro.${unico}@prueba.es`, contrasena: 'secreto-largo-123', nombreCompleto: 'Otro' } });
+  const otroEmail = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'unirse', aceptaCondiciones: true, codigo: inv.datos.codigo, email: `otro.${unico}@prueba.es`, contrasena: 'secreto-largo-123', nombreCompleto: 'Otro' } });
   assert.equal(otroEmail.estado, 400, 'la invitación es para otro email');
   assert.equal((await llamar(`/invitaciones/${inv.datos.codigo}`, { metodo: 'DELETE', token: b.token })).estado, 404, 'no se puede anular la de otra empresa');
   // Caducada
   await app.get(Bd).consulta(`update invitaciones set caduca_en = now() - interval '1 minute' where codigo = $1`, [inv.datos.codigo]);
-  const tarde = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'unirse', codigo: inv.datos.codigo, email: destino, contrasena: 'secreto-largo-123', nombreCompleto: 'Tarde' } });
+  const tarde = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'unirse', aceptaCondiciones: true, codigo: inv.datos.codigo, email: destino, contrasena: 'secreto-largo-123', nombreCompleto: 'Tarde' } });
   assert.equal(tarde.estado, 400);
   // Anulada
   const inv2 = await llamar('/invitaciones', { metodo: 'POST', token: a.token, cuerpo: {} });
   assert.equal((await llamar(`/invitaciones/${inv2.datos.codigo}`, { metodo: 'DELETE', token: a.token })).estado, 200);
-  const anulada = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'unirse', codigo: inv2.datos.codigo, email: `x.${unico}@prueba.es`, contrasena: 'secreto-largo-123', nombreCompleto: 'X' } });
+  const anulada = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'unirse', aceptaCondiciones: true, codigo: inv2.datos.codigo, email: `x.${unico}@prueba.es`, contrasena: 'secreto-largo-123', nombreCompleto: 'X' } });
   assert.equal(anulada.estado, 400);
 });
 
@@ -455,4 +488,262 @@ test('cifrado AES-256-GCM con rotación de claves', () => {
   } finally {
     if (anterior === undefined) delete process.env.CLAVES_CIFRADO; else process.env.CLAVES_CIFRADO = anterior;
   }
+});
+
+
+// ───────── Plataforma: superadmin, clientes, planes, entrar como ─────────
+
+test('sin aceptar las condiciones no se puede registrar nadie', async () => {
+  const r = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'crear', email: `sc.${unico}@prueba.es`, contrasena: 'secreto-largo-123', nombreCompleto: 'Sin Condiciones', nombreEmpresa: 'SC SL', aceptaCondiciones: false } });
+  assert.equal(r.estado, 400);
+  const bd = app.get(Bd);
+  const ok = await nuevaEmpresa('conds');
+  const e = await bd.una(`select e.condiciones_version, e.condiciones_aceptadas_en from empresas e join usuarios u on u.empresa_id = e.id where u.email = $1`, [ok.email]);
+  assert.ok(e.condiciones_aceptadas_en && e.condiciones_version, 'queda guardada la fecha y la versión aceptada');
+});
+
+test('la zona Plataforma solo existe para el superadmin (404 para los demás)', async () => {
+  const a = await nuevaEmpresa('plat');
+  const sa = await nuevoSuperadmin('uno');
+  for (const ruta of ['/plataforma/resumen', '/plataforma/clientes', '/plataforma/actividad', '/plataforma/salud', '/plataforma/sugerencias']) {
+    assert.equal((await llamar(ruta, { token: a.token })).estado, 404, `${ruta} para un administrador de cliente`);
+    assert.equal((await llamar(ruta)).estado, 401, `${ruta} sin sesión`);
+    assert.equal((await llamar(ruta, { token: sa.token })).estado, 200, `${ruta} para el superadmin`);
+  }
+  assert.equal((await llamar('/usuarios', { token: sa.token })).datos.length, 1, 'el superadmin no ve datos de negocio de nadie');
+  ctx.sa = sa;
+});
+
+test('alta de cliente por el superadmin: invitación al administrador, prueba de 14 días y ficha', async () => {
+  const bandeja = app.get(Correos).bandeja; bandeja.length = 0;
+  const email = `cliente.nuevo.${unico}@prueba.es`;
+  const r = await llamar('/plataforma/clientes', { metodo: 'POST', token: ctx.sa.token, cuerpo: { nombre: 'Taller Nuevo SL', plan: 'basico', emailAdmin: email, nombreAdmin: 'Nora' } });
+  assert.equal(r.estado, 201, JSON.stringify(r.datos));
+  assert.equal(bandeja.length, 1);
+  assert.equal(bandeja[0].para, email);
+  const codigo = bandeja[0].texto.match(/codigo=([A-Z0-9]+)/)![1];
+  assert.equal((await llamar('/plataforma/clientes', { metodo: 'POST', token: ctx.sa.token, cuerpo: { nombre: 'X', plan: 'inventado', emailAdmin: `p.${unico}@prueba.es` } })).estado, 400);
+  // La administradora elige su contraseña con el enlace de la invitación
+  const alta = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'unirse', aceptaCondiciones: true, codigo, email, contrasena: 'secreto-largo-123', nombreCompleto: 'Nora Admin' } });
+  assert.equal(alta.estado, 201, JSON.stringify(alta.datos));
+  assert.equal(alta.datos.fase, 'configurar_2fa');
+  assert.equal((await llamar('/plataforma/clientes', { metodo: 'POST', token: ctx.sa.token, cuerpo: { nombre: 'Taller Nuevo SL', emailAdmin: email } })).estado, 409, 'email repetido');
+  ctx.clienteId = r.datos.id; ctx.clienteAdmin = { email, token: alta.datos.token, ...(await activar2fa(alta.datos.token)) };
+  const ficha = await llamar(`/plataforma/clientes/${r.datos.id}`, { token: ctx.sa.token });
+  assert.equal(ficha.datos.empresa.estado, 'prueba');
+  assert.equal(ficha.datos.usuarios.length, 1);
+  assert.equal(ficha.datos.usuarios[0].rol, 'admin');
+  assert.equal(ficha.datos.plan.clave, 'basico');
+  const dias = (new Date(ficha.datos.empresa.prueba_hasta).getTime() - Date.now()) / 86400_000;
+  assert.ok(dias > 12 && dias <= 14.1, `prueba de ${dias} días`);
+  const lista = await llamar('/plataforma/clientes?q=nuevo', { token: ctx.sa.token });
+  assert.ok(lista.datos.filas.some((f: any) => f.id === r.datos.id));
+  assert.ok(!lista.datos.filas.some((f: any) => f.nombre.includes('Plataforma')), 'la empresa de la plataforma no aparece como cliente');
+  assert.equal((await llamar(`/plataforma/clientes/${(await app.get(Bd).una('select id from empresas where es_plataforma')).id}`, { token: ctx.sa.token })).estado, 404);
+});
+
+test('el cliente no ve las notas internas ni datos de gestión', async () => {
+  await llamar(`/plataforma/clientes/${ctx.clienteId}`, { metodo: 'PATCH', token: ctx.sa.token, cuerpo: { notas_internas: 'Cliente difícil, no tocar' } });
+  const yo = await llamar('/yo', { token: ctx.clienteAdmin.token });
+  assert.equal(yo.datos.empresa.notas_internas, undefined);
+  assert.equal(yo.datos.empresa.plan, 'basico');
+  assert.equal(yo.datos.empresa.solo_lectura_efectiva, false);
+  const exportado = await llamar('/empresa/exportar', { token: ctx.clienteAdmin.token });
+  assert.equal(exportado.estado, 200);
+  assert.doesNotMatch(JSON.stringify(exportado.datos), /notas_internas/);
+});
+
+test('suspender: cierra las sesiones y no deja entrar; reactivar lo devuelve a la normalidad', async () => {
+  const c = ctx.clienteAdmin;
+  assert.equal((await llamar(`/plataforma/clientes/${ctx.clienteId}`, { metodo: 'PATCH', token: ctx.sa.token, cuerpo: { estado: 'suspendida' } })).estado, 200);
+  assert.equal((await llamar('/yo', { token: c.token })).estado, 401, 'sesión cerrada al momento');
+  const intento = await llamar('/acceso/entrar', { metodo: 'POST', cuerpo: { email: c.email, contrasena: 'secreto-largo-123' } });
+  assert.equal(intento.estado, 401);
+  assert.match(intento.datos.message, /suspendida/);
+  assert.equal((await llamar(`/plataforma/clientes/${ctx.clienteId}`, { metodo: 'PATCH', token: ctx.sa.token, cuerpo: { estado: 'activa' } })).estado, 200);
+  const s = await llamar('/acceso/entrar', { metodo: 'POST', cuerpo: { email: c.email, contrasena: 'secreto-largo-123' } });
+  assert.equal(s.datos.fase, 'pendiente_2fa');
+  const v = await llamar('/2fa/verificar', { metodo: 'POST', token: s.datos.token, cuerpo: { codigo: await codigoNuevo(c.secreto, c.email) } });
+  assert.equal(v.estado, 200);
+  c.token = s.datos.token;
+});
+
+test('solo lectura (impago o prueba terminada): se consulta pero no se modifica (402)', async () => {
+  const c = ctx.clienteAdmin; const bd = app.get(Bd);
+  assert.equal((await llamar('/fichaje', { metodo: 'POST', token: c.token, cuerpo: { accion: 'inicio' } })).estado, 200);
+  await llamar('/fichaje', { metodo: 'POST', token: c.token, cuerpo: { accion: 'fin' } });
+  await llamar(`/plataforma/clientes/${ctx.clienteId}`, { metodo: 'PATCH', token: ctx.sa.token, cuerpo: { solo_lectura: true } });
+  assert.equal((await llamar('/fichaje/hoy', { token: c.token })).estado, 200, 'consultar sí');
+  assert.equal((await llamar('/yo', { token: c.token })).datos.empresa.solo_lectura_efectiva, true);
+  const bloqueado = await llamar('/fichaje', { metodo: 'POST', token: c.token, cuerpo: { accion: 'inicio' } });
+  assert.equal(bloqueado.estado, 402); assert.match(bloqueado.datos.message, /solo lectura/);
+  assert.equal((await llamar('/sugerencias', { metodo: 'POST', token: c.token, cuerpo: { tipo: 'idea', titulo: 'Sigue funcionando', descripcion: 'Se puede sugerir aunque esté en solo lectura' } })).estado, 201);
+  assert.equal((await llamar('/acceso/salir', { metodo: 'POST', token: (await llamar('/acceso/entrar', { metodo: 'POST', cuerpo: { email: c.email, contrasena: 'secreto-largo-123' } })).datos.token })).estado, 200);
+  await llamar(`/plataforma/clientes/${ctx.clienteId}`, { metodo: 'PATCH', token: ctx.sa.token, cuerpo: { solo_lectura: false } });
+  assert.equal((await llamar('/fichaje', { metodo: 'POST', token: c.token, cuerpo: { accion: 'inicio' } })).estado, 200);
+  await llamar('/fichaje', { metodo: 'POST', token: c.token, cuerpo: { accion: 'fin' } });
+  // Prueba terminada sin elegir plan: también solo lectura
+  await bd.consulta(`update empresas set estado = 'prueba', prueba_hasta = current_date - 1 where id = $1`, [ctx.clienteId]);
+  assert.equal((await llamar('/fichaje', { metodo: 'POST', token: c.token, cuerpo: { accion: 'inicio' } })).estado, 402);
+  await llamar(`/plataforma/clientes/${ctx.clienteId}`, { metodo: 'PATCH', token: ctx.sa.token, cuerpo: { estado: 'activa' } });
+  assert.equal((await llamar('/fichaje', { metodo: 'POST', token: c.token, cuerpo: { accion: 'inicio' } })).estado, 200, 'al contratar vuelve a funcionar');
+  await llamar('/fichaje', { metodo: 'POST', token: c.token, cuerpo: { accion: 'fin' } });
+});
+
+test('límite de usuarios del plan', async () => {
+  const a = await nuevaEmpresa('limite'); const bd = app.get(Bd);
+  const emp = (await bd.una('select empresa_id from usuarios where email = $1', [a.email])).empresa_id;
+  for (let i = 0; i < 9; i++) await bd.consulta(`insert into usuarios (empresa_id, email, hash_contrasena, nombre_completo) values ($1, $2, 'x', 'Relleno')`, [emp, `relleno${i}.${unico}@prueba.es`]);
+  const r = await llamar('/invitaciones', { metodo: 'POST', token: a.token, cuerpo: {} });
+  assert.equal(r.estado, 403); assert.match(r.datos.message, /límite de 10 usuarios/);
+  await llamar(`/plataforma/clientes/${emp}`, { metodo: 'PATCH', token: ctx.sa.token, cuerpo: { plan: 'equipo' } });
+  assert.equal((await llamar('/invitaciones', { metodo: 'POST', token: a.token, cuerpo: {} })).estado, 201, 'con el plan Equipo caben más');
+  const s = await llamar('/suscripcion', { token: a.token });
+  assert.equal(s.datos.plan.clave, 'equipo'); assert.equal(s.datos.uso.usuarios, 10);
+  assert.equal((await llamar('/suscripcion', { token: (await nuevoEmpleado(a.token, 'limite-emp2').catch(() => ({ token: '' }))).token })).estado === 200, false, 'la suscripción es solo para administradores');
+});
+
+test('entrar como: solo lectura por defecto, banner, no se toca la seguridad y todo queda en Actividad', async () => {
+  const a = await nuevaEmpresa('como');
+  const emp = await nuevoEmpleado(a.token, 'como-emp');
+  const empId = (await llamar('/yo', { token: emp.token })).datos.usuario.id;
+  const empresaId = (await app.get(Bd).una('select empresa_id from usuarios where id = $1', [empId])).empresa_id;
+  const como = await llamar(`/plataforma/clientes/${empresaId}/entrar-como`, { metodo: 'POST', token: ctx.sa.token, cuerpo: { usuario_id: empId } });
+  assert.equal(como.estado, 200, JSON.stringify(como.datos));
+  const t = como.datos.token;
+  const yo = await llamar('/yo', { token: t });
+  assert.equal(yo.datos.usuario.id, empId);
+  assert.ok(yo.datos.suplantador, 'el front muestra el banner «Estás viendo como…»');
+  assert.equal((await llamar('/fichaje/hoy', { token: t })).estado, 200, 'ver sí');
+  assert.equal((await llamar('/fichaje', { metodo: 'POST', token: t, cuerpo: { accion: 'inicio' } })).estado, 403, 'modificar no');
+  for (const [ruta, metodo, cuerpo] of [['/yo', 'PATCH', { contrasenaActual: 'secreto-largo-123', contrasenaNueva: 'otra-contrasena-larga' }], ['/2fa/preparar', 'POST', {}], ['/sesiones', 'DELETE', undefined]] as const) {
+    assert.equal((await llamar(ruta, { metodo, token: t, cuerpo })).estado, 403, `${metodo} ${ruta} no se puede mientras se ve la cuenta de otro`);
+  }
+  // Con permiso de escritura queda cada acción registrada
+  const conEscritura = await llamar(`/plataforma/clientes/${empresaId}/entrar-como`, { metodo: 'POST', token: ctx.sa.token, cuerpo: { usuario_id: empId, escritura: true } });
+  assert.equal((await llamar('/fichaje', { metodo: 'POST', token: conEscritura.datos.token, cuerpo: { accion: 'inicio' } })).estado, 200);
+  const act = await llamar(`/plataforma/actividad?empresa_id=${empresaId}`, { token: ctx.sa.token });
+  const tipos = act.datos.filas.map((f: any) => f.tipo);
+  assert.ok(tipos.includes('entrar_como') && tipos.includes('accion_como'));
+  assert.ok(act.datos.filas.find((f: any) => f.tipo === 'accion_como').suplantador, 'queda quién estaba dentro');
+  // El administrador del cliente ve lo ocurrido, sin el nombre de quién fue (solo «Soporte de Jornix»)
+  const suya = await llamar('/actividad', { token: a.token });
+  assert.ok(suya.datos.filas.some((f: any) => f.suplantador === 'Soporte de Jornix'));
+  // El superadmin no puede entrar como alguien de otra empresa distinta a la indicada ni como un superadmin
+  const otra = await nuevaEmpresa('como-otra');
+  assert.equal((await llamar(`/plataforma/clientes/${otra.token ? empresaId : empresaId}/entrar-como`, { metodo: 'POST', token: ctx.sa.token, cuerpo: { usuario_id: (await llamar('/yo', { token: otra.token })).datos.usuario.id } })).estado, 404);
+  // Salir cierra la sesión prestada
+  assert.equal((await llamar('/acceso/salir-como', { metodo: 'POST', token: t })).estado, 200);
+  assert.equal((await llamar('/yo', { token: t })).estado, 401);
+  assert.equal((await llamar('/acceso/salir-como', { metodo: 'POST', token: ctx.sa.token })).estado, 400, 'una sesión normal no puede «salir como»');
+});
+
+test('entrar como en la web: las cookies cambian y al salir se recupera la sesión original', async () => {
+  const a = await nuevaEmpresa('comoweb');
+  const emp = await nuevoEmpleado(a.token, 'comoweb-emp');
+  const empId = (await llamar('/yo', { token: emp.token })).datos.usuario.id;
+  const empresaId = (await app.get(Bd).una('select empresa_id from usuarios where id = $1', [empId])).empresa_id;
+  const sa = await nuevoSuperadmin('web');
+  const nav = await entrarWeb(sa.email, CLAVE_SUPER, sa.secreto);
+  assert.equal((await nav.llamar('/yo')).datos.usuario.rol, 'superadmin');
+  const dentro = await nav.llamar(`/plataforma/clientes/${empresaId}/entrar-como`, { metodo: 'POST', cuerpo: { usuario_id: empId } });
+  assert.equal(dentro.estado, 200);
+  assert.equal(dentro.datos.token, undefined, 'en la web el token no viaja en el cuerpo');
+  nav.aplicar(dentro.cookies);
+  assert.equal((await nav.llamar('/yo')).datos.usuario.id, empId);
+  const fuera = await nav.llamar('/acceso/salir-como', { metodo: 'POST' });
+  assert.equal(fuera.estado, 200);
+  nav.aplicar(fuera.cookies);
+  assert.equal((await nav.llamar('/yo')).datos.usuario.rol, 'superadmin', 'vuelves a tu cuenta');
+});
+
+test('el administrador del cliente puede entrar como un empleado suyo, pero no como otro administrador ni de otra empresa', async () => {
+  const a = await nuevaEmpresa('adm-como'); const b = await nuevaEmpresa('adm-como-b');
+  const emp = await nuevoEmpleado(a.token, 'adm-como-emp');
+  const empId = (await llamar('/yo', { token: emp.token })).datos.usuario.id;
+  const adminA = (await llamar('/yo', { token: a.token })).datos.usuario.id;
+  const ok = await llamar(`/usuarios/${empId}/entrar-como`, { metodo: 'POST', token: a.token, cuerpo: {} });
+  assert.equal(ok.estado, 200);
+  assert.equal((await llamar('/fichaje', { metodo: 'POST', token: ok.datos.token, cuerpo: { accion: 'inicio' } })).estado, 403, 'solo lectura por defecto');
+  assert.equal((await llamar(`/usuarios/${empId}/entrar-como`, { metodo: 'POST', token: b.token, cuerpo: {} })).estado, 404, 'empleado de otra empresa');
+  assert.equal((await llamar(`/usuarios/${adminA}/entrar-como`, { metodo: 'POST', token: a.token, cuerpo: {} })).estado, 404, 'ni como otro administrador');
+  assert.equal((await llamar(`/usuarios/${empId}/entrar-como`, { metodo: 'POST', token: emp.token, cuerpo: {} })).estado, 403, 'un empleado no puede');
+});
+
+test('la actividad es de solo inserción y cada empresa solo ve la suya', async () => {
+  const bd = app.get(Bd);
+  await assert.rejects(() => bd.consulta(`update actividad set tipo = 'falso' where id = (select min(id) from actividad)`), /solo de inserción|solo inserción/);
+  await assert.rejects(() => bd.consulta('delete from actividad where id = (select min(id) from actividad)'), /solo de inserción|solo inserción/);
+  await assert.rejects(() => bd.consulta('truncate actividad'), /solo de inserción|solo inserción/);
+  const a = await nuevaEmpresa('act-a'); const b = await nuevaEmpresa('act-b');
+  const deA = await llamar('/actividad', { token: a.token });
+  const deB = await llamar('/actividad', { token: b.token });
+  assert.ok(deA.datos.filas.length > 0);
+  assert.ok(deA.datos.filas.every((f: any) => f.usuario === 'Admin act-a' || f.usuario === null));
+  assert.ok(deB.datos.filas.every((f: any) => f.usuario === 'Admin act-b' || f.usuario === null));
+  const emp = await nuevoEmpleado(a.token, 'act-emp');
+  assert.equal((await llamar('/actividad', { token: emp.token })).estado, 403);
+});
+
+test('avisos (campana) y sugerencias de mejora', async () => {
+  const a = await nuevaEmpresa('sug'); const sa = ctx.sa;
+  const emp = await nuevoEmpleado(a.token, 'sug-emp');
+  const bandeja = app.get(Correos).bandeja; bandeja.length = 0;
+  const s = await llamar('/sugerencias', { metodo: 'POST', token: emp.token, cuerpo: { tipo: 'idea', titulo: 'Fichar con NFC', descripcion: 'Poder fichar acercando el móvil a una etiqueta', pantalla: 'fichar' } });
+  assert.equal(s.estado, 201, JSON.stringify(s.datos));
+  assert.equal(s.datos.estado, 'nueva');
+  assert.ok(bandeja.some((c) => c.asunto.includes('Fichar con NFC')), 'el superadmin recibe email');
+  assert.equal((await llamar('/sugerencias', { metodo: 'POST', token: emp.token, cuerpo: { tipo: 'rara', titulo: 'x', descripcion: 'y' } })).estado, 400);
+  // Campana del superadmin
+  const campana = await llamar('/avisos', { token: sa.token });
+  assert.ok(campana.datos.no_leidos >= 1);
+  assert.ok(campana.datos.avisos.some((x: any) => x.tipo === 'sugerencia_nueva'));
+  // Bandeja y respuesta
+  const bandejaSuperadmin = await llamar('/plataforma/sugerencias?estado=nueva', { token: sa.token });
+  const mia = bandejaSuperadmin.datos.find((x: any) => x.id === s.datos.id);
+  assert.ok(mia && mia.empresa === 'Empresa sug' && mia.pantalla === 'fichar');
+  assert.equal((await llamar(`/plataforma/sugerencias/${s.datos.id}`, { metodo: 'PATCH', token: sa.token, cuerpo: { estado: 'planificada', respuesta: 'Lo vemos para el próximo trimestre' } })).estado, 200);
+  const suya = await llamar('/sugerencias/mias', { token: emp.token });
+  assert.equal(suya.datos[0].estado, 'planificada'); assert.equal(suya.datos[0].respuesta, 'Lo vemos para el próximo trimestre');
+  const avisosEmp = await llamar('/avisos', { token: emp.token });
+  assert.equal(avisosEmp.datos.no_leidos, 1);
+  assert.match(avisosEmp.datos.avisos[0].titulo, /planificada/);
+  // Marcar como leídos y no ver los de otro
+  assert.equal((await llamar('/avisos/leer', { metodo: 'POST', token: emp.token, cuerpo: {} })).datos.marcados, 1);
+  assert.equal((await llamar('/avisos/contador', { token: emp.token })).datos.no_leidos, 0);
+  assert.equal((await llamar('/sugerencias/mias', { token: a.token })).datos.length, 0, 'las sugerencias de otro no se ven');
+  // Antispam: 5 por hora
+  let ultimo = 0;
+  for (let i = 0; i < 5; i++) ultimo = (await llamar('/sugerencias', { metodo: 'POST', token: emp.token, cuerpo: { tipo: 'mejora', titulo: `Otra ${i}`, descripcion: 'Texto de prueba' } })).estado;
+  assert.equal(ultimo, 429);
+});
+
+test('acciones en bloque, papelera y borrado definitivo de clientes', async () => {
+  const c1 = (await llamar('/plataforma/clientes', { metodo: 'POST', token: ctx.sa.token, cuerpo: { nombre: 'Bloque Uno', emailAdmin: `b1.${unico}@prueba.es` } })).datos.id;
+  const c2 = (await llamar('/plataforma/clientes', { metodo: 'POST', token: ctx.sa.token, cuerpo: { nombre: 'Bloque Dos', emailAdmin: `b2.${unico}@prueba.es` } })).datos.id;
+  const accion = (a: string, ids: string[]) => llamar('/plataforma/clientes/acciones', { metodo: 'POST', token: ctx.sa.token, cuerpo: { ids, accion: a } });
+  assert.equal((await accion('archivar', [c1, c2])).datos.afectados, 2);
+  assert.ok(!(await llamar('/plataforma/clientes?q=bloque', { token: ctx.sa.token })).datos.filas.length, 'archivados fuera de la vista normal');
+  assert.equal((await llamar('/plataforma/clientes?q=bloque&vista=archivados', { token: ctx.sa.token })).datos.filas.length, 2);
+  await accion('desarchivar', [c1, c2]);
+  assert.equal((await llamar(`/plataforma/clientes/${c1}`, { metodo: 'DELETE', token: ctx.sa.token })).estado, 400, 'primero a la papelera');
+  assert.equal((await accion('papelera', [c1])).datos.afectados, 1);
+  assert.equal((await llamar('/plataforma/clientes?q=bloque&vista=papelera', { token: ctx.sa.token })).datos.filas.length, 1);
+  assert.equal((await accion('restaurar', [c1])).datos.afectados, 1);
+  await accion('papelera', [c1]);
+  assert.equal((await llamar(`/plataforma/clientes/${c1}`, { metodo: 'DELETE', token: ctx.sa.token })).estado, 200);
+  assert.equal((await llamar(`/plataforma/clientes/${c1}`, { token: ctx.sa.token })).estado, 404);
+  const rastro = await app.get(Bd).una(`select count(*)::int as n from actividad where empresa_id = $1 and tipo = 'cliente_borrado_definitivo'`, [c1]);
+  assert.equal(rastro.n, 1, 'la actividad sobrevive al borrado del cliente');
+  assert.equal((await accion('inventada', [c2])).estado, 400);
+});
+
+test('salud de la plataforma', async () => {
+  const r = await llamar('/plataforma/salud', { token: ctx.sa.token });
+  assert.equal(r.estado, 200);
+  assert.ok(['ok', 'revisar'].includes(r.datos.semaforo));
+  assert.equal(r.datos.base_datos.ok, true);
+  assert.ok(r.datos.versiones.migraciones >= 4);
+  const resumen = await llamar('/plataforma/resumen', { token: ctx.sa.token });
+  assert.ok(resumen.datos.clientes.en_prueba >= 1);
 });

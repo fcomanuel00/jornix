@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 import type { Request, Response } from 'express';
 import { Bd } from '../bd.service.js';
 import { Cifrado } from '../cifrado.service.js';
-import { Fases, type UsuarioSesion, UsuarioActual } from './acceso.guard.js';
+import { Fases, NoSuplantable, SiempreEscribible, type UsuarioSesion, UsuarioActual } from './acceso.guard.js';
 import { anotarFallo, comprobarBloqueo, limpiarFallos } from './bloqueo.js';
 import { comprobarContrasena } from './contrasenas.js';
 import { COOKIE_DISPOSITIVO, DIAS_DISPOSITIVO, esClienteApp, Sesiones, sha256, tokenAleatorio } from './sesiones.service.js';
@@ -31,6 +31,8 @@ const CODIGOS_RECUPERACION = 10;
 
 /** Autenticador (TOTP), códigos de recuperación, dispositivos de confianza y «Mis sesiones». */
 @Controller()
+@SiempreEscribible()
+@NoSuplantable()
 export class SeguridadController {
   constructor(private readonly bd: Bd, private readonly cifrado: Cifrado, private readonly sesiones: Sesiones) {}
 
@@ -74,7 +76,7 @@ export class SeguridadController {
   async estado(@UsuarioActual() ua: UsuarioSesion) {
     const u = await this.bd.una('select totp_activo from usuarios where id = $1', [ua.id]);
     const restantes = await this.bd.una('select count(*)::int as n from codigos_recuperacion where usuario_id = $1 and usado_en is null', [ua.id]);
-    return { activo: u.totp_activo, obligatorio: ua.rol === 'admin', codigosRestantes: restantes.n };
+    return { activo: u.totp_activo, obligatorio: ua.rol !== 'empleado', codigosRestantes: restantes.n };
   }
 
   @Post('2fa/preparar')
@@ -146,7 +148,7 @@ export class SeguridadController {
   @Post('2fa/desactivar')
   @HttpCode(200)
   async desactivar(@UsuarioActual() ua: UsuarioSesion, @Body() dto: ConfirmarDto) {
-    if (ua.rol === 'admin') throw new ForbiddenException('Los administradores deben usar siempre el autenticador');
+    if (ua.rol !== 'empleado') throw new ForbiddenException('Los administradores deben usar siempre el autenticador');
     await this.confirmarIdentidad(ua, dto);
     await this.bd.transaccion(null, async (c) => {
       await c.query('update usuarios set totp_activo = false, totp_secreto = null, totp_ultimo_paso = null where id = $1', [ua.id]);

@@ -1,13 +1,17 @@
 import { Injectable } from '@nestjs/common';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Request, Response } from 'express';
+import { Actividad } from '../actividad.service.js';
 import { Bd } from '../bd.service.js';
+import type { UsuarioSesion } from './acceso.guard.js';
 
 export type Fase = 'completa' | 'pendiente_2fa' | 'configurar_2fa';
 
 export const COOKIE_SESION = 'jornix_sesion';
 export const COOKIE_CSRF = 'jornix_csrf';
 export const COOKIE_DISPOSITIVO = 'jornix_dispositivo';
+/** Sesión original del superadmin/administrador mientras está dentro de otra cuenta. */
+export const COOKIE_ORIGEN = 'jornix_origen';
 
 // Sesión completa: caduca a las 24 h sin uso y, pase lo que pase, a los 30 días. Las pendientes de 2FA, a los 10 min.
 export const INACTIVIDAD_HORAS = 24;
@@ -41,14 +45,16 @@ export const esClienteApp = (req: Request) => req.headers['x-cliente'] === 'app'
 
 @Injectable()
 export class Sesiones {
-  constructor(private readonly bd: Bd) {}
+  constructor(private readonly bd: Bd, private readonly actividad: Actividad) {}
 
-  async crear(usuarioId: string, fase: Fase, req: Request) {
+  async crear(usuarioId: string, fase: Fase, req: Request, opciones: { suplantadorId?: string; soloLectura?: boolean } = {}) {
     const token = tokenAleatorio();
-    const limite = fase === 'completa' ? `now() + interval '${DURACION_DIAS} days'` : `now() + interval '${DURACION_PENDIENTE_MIN} minutes'`;
+    // Entrar como otra persona dura como mucho 2 horas
+    const limite = opciones.suplantadorId ? `now() + interval '2 hours'`
+      : fase === 'completa' ? `now() + interval '${DURACION_DIAS} days'` : `now() + interval '${DURACION_PENDIENTE_MIN} minutes'`;
     const s = await this.bd.una<{ id: string }>(
-      `insert into sesiones (usuario_id, token_hash, fase, caduca_en, ip, agente) values ($1, $2, $3, ${limite}, $4, $5) returning id`,
-      [usuarioId, sha256(token), fase, req.ip, String(req.headers['user-agent'] ?? '').slice(0, 200)]);
+      `insert into sesiones (usuario_id, token_hash, fase, caduca_en, ip, agente, suplantador_id, solo_lectura) values ($1, $2, $3, ${limite}, $4, $5, $6, $7) returning id`,
+      [usuarioId, sha256(token), fase, req.ip, String(req.headers['user-agent'] ?? '').slice(0, 200), opciones.suplantadorId ?? null, opciones.soloLectura ?? false]);
     return { token, id: s!.id };
   }
 
@@ -81,11 +87,38 @@ export class Sesiones {
   }
 
   quitar(res: Response) {
-    for (const c of [COOKIE_SESION, COOKIE_CSRF]) res.clearCookie(c, { path: '/' });
+    for (const c of [COOKIE_SESION, COOKIE_CSRF, COOKIE_ORIGEN]) res.clearCookie(c, { path: '/' });
+  }
+
+  /** Guarda la sesión original (HttpOnly) para poder volver al salir de «entrar como». */
+  ponerOrigen(res: Response, req: Request, token: string) {
+    res.cookie(COOKIE_ORIGEN, token, { sameSite: 'strict', secure: req.secure || process.env.COOKIE_SEGURA === 'true', path: '/', httpOnly: true, maxAge: 2 * 3600_000 });
   }
 
   /** Cuerpo de respuesta de una entrada correcta: el token solo viaja en el JSON para la app Android. */
   respuesta(req: Request, token: string, extra: Record<string, unknown> = {}) {
     return { ...extra, ...(esClienteApp(req) ? { token } : {}) };
+  }
+
+  /** «Entrar como»: abre una sesión como otra persona (por defecto en solo lectura) y guarda la original para poder volver. */
+  async entrarComo(req: Request, res: Response, quien: UsuarioSesion, destino: { id: string; empresa_id: string }, escritura: boolean) {
+    const { token } = await this.crear(destino.id, 'completa', req, { suplantadorId: quien.id, soloLectura: !escritura });
+    this.ponerOrigen(res, req, (req as any).tokenSesion as string);
+    this.poner(res, req, token);
+    await this.actividad.registrar({ tipo: 'entrar_como', empresaId: destino.empresa_id, usuarioId: destino.id, suplantadorId: quien.id, detalle: { escritura }, ip: req.ip });
+    return this.respuesta(req, token, { ok: true, soloLectura: !escritura });
+  }
+
+  /** Sale de «entrar como»: cierra la sesión prestada y, en la web, recupera la original. */
+  async salirComo(req: Request, res: Response, ua: UsuarioSesion) {
+    await this.revocar(ua.sesionId, ua.id);
+    const origen = leerCookies(req.headers.cookie)[COOKIE_ORIGEN];
+    if (origen) {
+      const valida = await this.bd.una(
+        'select 1 from sesiones where token_hash = $1 and usuario_id = $2 and revocada_en is null and caduca_en > now()', [sha256(origen), ua.suplantadorId]);
+      if (valida) { this.poner(res, req, origen); res.clearCookie(COOKIE_ORIGEN, { path: '/' }); return { ok: true }; }
+    }
+    this.quitar(res);
+    return { ok: true };
   }
 }

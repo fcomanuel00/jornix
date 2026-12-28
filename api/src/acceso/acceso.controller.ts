@@ -1,9 +1,11 @@
-import { BadRequestException, Body, ConflictException, Controller, Get, HttpCode, Patch, Post, Req, Res, UnauthorizedException } from '@nestjs/common';
-import { IsEmail, IsIn, IsOptional, IsString, Length, MaxLength, MinLength } from 'class-validator';
+import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, Patch, Post, Req, Res, UnauthorizedException } from '@nestjs/common';
+import { Equals, IsEmail, IsIn, IsOptional, IsString, Length, MaxLength, MinLength } from 'class-validator';
 import type { Request, Response } from 'express';
+import { Actividad } from '../actividad.service.js';
 import { Bd } from '../bd.service.js';
+import { DIAS_PRUEBA, enSoloLectura, limiteUsuarios } from '../config/planes.js';
 import { Correos, urlWeb } from '../correo.service.js';
-import { Fases, Publica, PermitirSiDebeCambiar, type UsuarioSesion, UsuarioActual } from './acceso.guard.js';
+import { Fases, NoSuplantable, Publica, PermitirSiDebeCambiar, SalirComo, SiempreEscribible, type UsuarioSesion, UsuarioActual } from './acceso.guard.js';
 import { anotarFallo, comprobarBloqueo, LIMITES_ENTRADA, limpiarFallos } from './bloqueo.js';
 import { cifrarContrasena, comprobarContrasena, gastarTiempo, LARGO_MAXIMO, LARGO_MINIMO } from './contrasenas.js';
 import { COOKIE_DISPOSITIVO, type Fase, leerCookies, Sesiones, sha256, tokenAleatorio } from './sesiones.service.js';
@@ -19,6 +21,8 @@ class RegistroDto {
   @IsOptional() @IsString() @MaxLength(120) nombreEmpresa?: string;
   @IsOptional() @IsString() @MaxLength(20) cif?: string;
   @IsOptional() @IsString() @MaxLength(40) codigo?: string;
+  /** Aceptación de las condiciones y la política de privacidad (se guarda fecha y versión). */
+  @Equals(true, { message: 'Debes aceptar las condiciones y la política de privacidad' }) aceptaCondiciones: boolean;
 }
 
 class EntrarDto {
@@ -44,18 +48,22 @@ class RestablecerDto {
   @IsString() @MinLength(LARGO_MINIMO, { message: MENSAJE_LARGO }) @MaxLength(LARGO_MAXIMO, { message: MENSAJE_LARGO }) contrasenaNueva: string;
 }
 
+/** Columnas de empresa que se pueden enseñar al cliente (sin notas internas). */
+export const CAMPOS_EMPRESA = 'id, nombre, cif, horas_diarias, dias_vacaciones, estado, plan, prueba_hasta, solo_lectura, es_plataforma, creado_en';
 export const CAMPOS_USUARIO = 'id, email, nombre_completo, dni, rol, activo, creado_en, totp_activo';
 
 const RESTABLECER_HORAS = 1;
+/** Versión vigente de las condiciones y la privacidad; al cambiarla se vuelve a pedir la aceptación. */
+export const VERSION_CONDICIONES = '2026-12';
 
 @Controller()
 export class AccesoController {
-  constructor(private readonly bd: Bd, private readonly sesiones: Sesiones, private readonly correos: Correos) {}
+  constructor(private readonly bd: Bd, private readonly sesiones: Sesiones, private readonly correos: Correos, private readonly actividad: Actividad) {}
 
-  /** Los administradores deben usar autenticador; el resto, solo si lo activan. */
+  /** Superadmin y administradores deben usar autenticador; los empleados, solo si lo activan. */
   private faseTrasContrasena(u: { rol: string; totp_activo: boolean }, dispositivoDeConfianza: boolean): Fase {
     if (u.totp_activo) return dispositivoDeConfianza ? 'completa' : 'pendiente_2fa';
-    return u.rol === 'admin' ? 'configurar_2fa' : 'completa';
+    return u.rol !== 'empleado' ? 'configurar_2fa' : 'completa';
   }
 
   private async iniciar(req: Request, res: Response, u: { id: string; rol: string; totp_activo: boolean; debe_cambiar_contrasena?: boolean }, dispositivoDeConfianza = false) {
@@ -75,8 +83,11 @@ export class AccesoController {
       if (existe.rowCount) throw new ConflictException('Ese email ya está registrado');
       let empresaId: string, rol: string;
       if (dto.modo === 'crear') {
+        if (process.env.ALTA_PUBLICA === 'false') throw new ForbiddenException('El alta de empresas es solo por invitación');
         if (!dto.nombreEmpresa || dto.nombreEmpresa.trim().length < 2) throw new BadRequestException('Escribe el nombre de la empresa');
-        const r = await c.query('insert into empresas(nombre, cif) values ($1, $2) returning id', [dto.nombreEmpresa.trim(), dto.cif?.trim() || null]);
+        const r = await c.query(
+          `insert into empresas(nombre, cif, prueba_hasta, condiciones_aceptadas_en, condiciones_version) values ($1, $2, current_date + $3::int, now(), $4) returning id`,
+          [dto.nombreEmpresa.trim(), dto.cif?.trim() || null, DIAS_PRUEBA, VERSION_CONDICIONES]);
         empresaId = r.rows[0].id; rol = 'admin';
       } else {
         const r = await c.query(
@@ -84,13 +95,18 @@ export class AccesoController {
         if (!r.rowCount) throw new BadRequestException('Invitación no válida o caducada');
         if (r.rows[0].email && r.rows[0].email.toLowerCase() !== email) throw new BadRequestException('Esta invitación es para otro email');
         empresaId = r.rows[0].empresa_id; rol = r.rows[0].rol;
+        const e = await c.query('select plan, estado, borrada_en from empresas where id = $1', [empresaId]);
+        if (e.rows[0].estado === 'suspendida' || e.rows[0].borrada_en) throw new BadRequestException('Invitación no válida o caducada');
+        const n = await c.query('select count(*)::int as n from usuarios where empresa_id = $1 and activo', [empresaId]);
+        if (n.rows[0].n >= limiteUsuarios(e.rows[0].plan)) throw new ForbiddenException('La empresa ha alcanzado el límite de usuarios de su plan');
       }
       const u = await c.query(
-        `insert into usuarios(empresa_id, email, hash_contrasena, nombre_completo, dni, rol) values ($1,$2,$3,$4,$5,$6) returning id, rol, totp_activo`,
-        [empresaId, email, hash, dto.nombreCompleto.trim(), dto.dni?.trim() || null, rol]);
+        `insert into usuarios(empresa_id, email, hash_contrasena, nombre_completo, dni, rol, condiciones_aceptadas_en, condiciones_version) values ($1,$2,$3,$4,$5,$6, now(), $7) returning id, rol, totp_activo, empresa_id`,
+        [empresaId, email, hash, dto.nombreCompleto.trim(), dto.dni?.trim() || null, rol, VERSION_CONDICIONES]);
       if (dto.modo === 'unirse') await c.query('update invitaciones set usado_por = $1, usado_en = now() where codigo = upper(trim($2))', [u.rows[0].id, dto.codigo]);
       return u.rows[0];
     });
+    await this.actividad.registrar({ tipo: 'alta_usuario', empresaId: usuario.empresa_id, usuarioId: usuario.id, detalle: { modo: dto.modo, rol: usuario.rol }, ip: req.ip });
     return this.iniciar(req, res, usuario);
   }
 
@@ -103,7 +119,8 @@ export class AccesoController {
     const limites = LIMITES_ENTRADA(email, ip);
     await comprobarBloqueo(this.bd, limites.map((l) => l.clave));
     const u = await this.bd.una(
-      'select id, hash_contrasena, activo, rol, totp_activo, debe_cambiar_contrasena from usuarios where lower(email) = $1', [email]);
+      `select u.id, u.empresa_id, u.hash_contrasena, u.activo, u.rol, u.totp_activo, u.debe_cambiar_contrasena, (e.estado = 'suspendida' or e.borrada_en is not null) as empresa_bloqueada
+         from usuarios u join empresas e on e.id = u.empresa_id where lower(u.email) = $1`, [email]);
     let correcta = false;
     if (u) {
       const r = await comprobarContrasena(u.hash_contrasena, dto.contrasena);
@@ -115,7 +132,9 @@ export class AccesoController {
     }
     if (!correcta) { await anotarFallo(this.bd, limites); throw new UnauthorizedException('Email o contraseña incorrectos'); }
     if (!u.activo) throw new UnauthorizedException('Tu usuario está desactivado. Habla con tu empresa.');
+    if (u.empresa_bloqueada && u.rol !== 'superadmin') throw new UnauthorizedException('Tu empresa está suspendida. Contacta con soporte.');
     await limpiarFallos(this.bd, `email:${email}`);
+    await this.actividad.registrar({ tipo: 'acceso', empresaId: u.empresa_id, usuarioId: u.id, ip });
 
     // Contraseña anterior a la norma de 12 caracteres: obliga a cambiarla antes de seguir
     if (dto.contrasena.length < LARGO_MINIMO && !u.debe_cambiar_contrasena) {
@@ -133,10 +152,20 @@ export class AccesoController {
     return this.iniciar(req, res, u, confianza);
   }
 
+  @Post('acceso/salir-como')
+  @HttpCode(200)
+  @SalirComo()
+  salirComo(@UsuarioActual() ua: UsuarioSesion, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    if (!ua.suplantadorId) throw new BadRequestException('No estás viendo la cuenta de otra persona');
+    return this.sesiones.salirComo(req, res, ua);
+  }
+
   @Post('acceso/salir')
   @HttpCode(200)
   @Fases('completa', 'pendiente_2fa', 'configurar_2fa')
   @PermitirSiDebeCambiar()
+  @SalirComo()
+  @SiempreEscribible()
   async salir(@UsuarioActual() ua: UsuarioSesion, @Res({ passthrough: true }) res: Response) {
     await this.sesiones.revocar(ua.sesionId, ua.id);
     this.sesiones.quitar(res);
@@ -191,6 +220,12 @@ export class AccesoController {
     return { ok: true };
   }
 
+  /** Nombre de quien está dentro de esta cuenta (para el banner «Estás viendo como…»). */
+  private async nombreSuplantador(ua: UsuarioSesion) {
+    const r = await this.bd.una('select nombre_completo from usuarios where id = $1', [ua.suplantadorId]);
+    return { nombre: r?.nombre_completo ?? '' };
+  }
+
   @Get('yo')
   @Fases('completa', 'pendiente_2fa', 'configurar_2fa')
   @PermitirSiDebeCambiar()
@@ -198,12 +233,15 @@ export class AccesoController {
     const u = await this.bd.una(`select ${CAMPOS_USUARIO}, debe_cambiar_contrasena from usuarios where id = $1`, [ua.id]);
     const { debe_cambiar_contrasena: debeCambiar, ...usuario } = u;
     if (ua.fase !== 'completa') return { fase: ua.fase, debeCambiarContrasena: debeCambiar, usuario: { email: usuario.email, rol: usuario.rol } };
-    const empresa = await this.bd.una('select * from empresas where id = $1', [ua.empresaId]);
-    return { fase: ua.fase, debeCambiarContrasena: debeCambiar, usuario, empresa };
+    const e = await this.bd.una(`select ${CAMPOS_EMPRESA} from empresas where id = $1`, [ua.empresaId]);
+    const empresa = { ...e, solo_lectura_efectiva: enSoloLectura(e) };
+    return { fase: ua.fase, debeCambiarContrasena: debeCambiar, usuario, empresa, suplantador: ua.suplantadorId ? await this.nombreSuplantador(ua) : null };
   }
 
   @Patch('yo')
   @PermitirSiDebeCambiar()
+  @SiempreEscribible()
+  @NoSuplantable()
   async actualizarYo(@UsuarioActual() ua: UsuarioSesion, @Body() dto: ActualizarYoDto) {
     if (dto.contrasenaNueva) {
       const u = await this.bd.una('select hash_contrasena from usuarios where id = $1', [ua.id]);
