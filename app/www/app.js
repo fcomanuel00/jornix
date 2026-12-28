@@ -9,6 +9,7 @@ const CLAVE_FICHAJE = 'jornix_fichaje';
 const CLAVE_COLA = 'jornix_cola';
 const CLAVE_INVITACION = 'jornix_invitacion';
 const CLAVE_DISPOSITIVO = 'jornix_dispositivo';
+const CLAVE_TOKEN_ORIGEN = 'jornix_token_origen'; // app Android: sesión original mientras se ve la cuenta de otra persona
 
 const leerCookie = (nombre) => document.cookie.split('; ').map((c) => c.split('=')).find(([k]) => k === nombre)?.[1];
 
@@ -101,7 +102,7 @@ const msEnPausa = (jornada, pausas) => pausas.filter((p) => p.jornada_id === jor
 
 // ───────── Estado ─────────
 const E = {
-  sesion: false, usuario: null, empresa: null, miembros: [],
+  sesion: false, usuario: null, empresa: null, suplantador: null, miembros: [],
   vista: 'fichar', jornadaAbierta: null, pausas: [], jornadasHoy: [],
   historial: { periodo: 'semana', referencia: new Date(), usuarioId: null },
   anioAusencias: new Date().getFullYear(), tipoArchivo: 'nomina',
@@ -193,8 +194,8 @@ function guardarToken(t) { if (esNativa && t) localStorage.setItem(CLAVE_TOKEN, 
 
 function cerrarSesion(caducada = false) {
   if (!caducada) api('/acceso/salir', { metodo: 'POST' }).catch(() => {});
-  [CLAVE_TOKEN, CLAVE_PERFIL, CLAVE_FICHAJE].forEach((k) => localStorage.removeItem(k));
-  Object.assign(E, { sesion: false, usuario: null, empresa: null, miembros: [], jornadasHoy: [], pausas: [], jornadaAbierta: null, vista: 'fichar' });
+  [CLAVE_TOKEN, CLAVE_TOKEN_ORIGEN, CLAVE_PERFIL, CLAVE_FICHAJE].forEach((k) => localStorage.removeItem(k));
+  Object.assign(E, { sesion: false, usuario: null, empresa: null, suplantador: null, miembros: [], jornadasHoy: [], pausas: [], jornadaAbierta: null, vista: 'fichar' });
   clearInterval(temporizador);
   pintarAcceso();
   if (caducada) avisar('Tu sesión ha caducado. Vuelve a entrar.');
@@ -216,9 +217,10 @@ async function enrutar() {
   if (yo.fase === 'pendiente_2fa') return pintarVerificar2fa();
   if (yo.fase === 'configurar_2fa') return pintarConfigurar2fa();
   if (yo.debeCambiarContrasena) return pintarCambioObligatorio();
-  E.usuario = yo.usuario; E.empresa = yo.empresa;
+  E.usuario = yo.usuario; E.empresa = yo.empresa; E.suplantador = yo.suplantador || null;
   await cargarMiembros();
-  localStorage.setItem(CLAVE_PERFIL, JSON.stringify({ usuario: E.usuario, empresa: E.empresa, miembros: E.miembros }));
+  // Al ver la cuenta de otra persona no se guarda nada en el dispositivo
+  if (!E.suplantador) localStorage.setItem(CLAVE_PERFIL, JSON.stringify({ usuario: E.usuario, empresa: E.empresa, miembros: E.miembros }));
   iniciarApp();
 }
 
@@ -226,16 +228,33 @@ async function cargarMiembros() {
   E.miembros = await api('/usuarios').catch(() => E.miembros);
 }
 
+const PESTANAS = {
+  equipo: [['fichar', '⏱', 'Fichar'], ['historial', '📊', 'Historial'], ['ausencias', '🏖', 'Ausencias'], ['archivo', '📁', 'Nóminas'], ['mas', '☰', 'Más']],
+  plataforma: [['resumen', '🏠', 'Resumen'], ['clientes', '🏢', 'Clientes'], ['sugerencias', '💡', 'Ideas'], ['actividad', '🧾', 'Actividad'], ['salud', '🩺', 'Salud']],
+};
+const VISTAS_PLATAFORMA = ['resumen', 'clientes', 'sugerencias', 'actividad', 'salud', 'mas'];
+const esSuperadmin = () => E.usuario?.rol === 'superadmin';
+
 function iniciarApp() {
-  $('#nombreEmpresa').textContent = E.empresa?.nombre || '';
-  $('#barraPestanas').hidden = false;
+  const plataforma = esSuperadmin();
+  $('#nombreEmpresa').textContent = plataforma ? 'Plataforma' : E.empresa?.nombre || '';
+  // La barra inferior depende del rol: la plataforma ve otras pantallas que el equipo de un cliente
+  $('#barraPestanas').innerHTML = PESTANAS[plataforma ? 'plataforma' : 'equipo'].map(([v, icono, texto]) => `<button data-vista="${v}"><span>${icono}</span>${texto}</button>`).join('');
   $$('#barraPestanas button').forEach((b) => (b.onclick = () => ir(b.dataset.vista)));
-  vaciarCola();
+  if (plataforma && !VISTAS_PLATAFORMA.includes(E.vista)) E.vista = 'resumen';
+  if (!plataforma && (!PESTANAS.equipo.some(([v]) => v === E.vista) && !['actividad'].includes(E.vista))) E.vista = 'fichar';
+  if (!plataforma) vaciarCola();
+  actualizarContadorAvisos();
   ir(E.vista);
 }
 
 function mostrar(html, despues) {
-  $('#barraPestanas').hidden = !E.usuario;
+  const dentro = !!E.usuario;
+  $('#barraPestanas').hidden = !dentro;
+  $('#botonAvisos').hidden = !dentro;
+  $('#botonSugerir').hidden = !dentro || esSuperadmin();
+  $('#botonPerfil').hidden = !dentro || !esSuperadmin();
+  pintarBanners();
   $('#principal').innerHTML = html;
   if (despues) despues();
 }
@@ -261,6 +280,7 @@ function pintarAcceso(modo = 'entrar') {
         <label>DNI/NIE<input name="dni"></label>` : ''}
       <label>Email<input type="email" name="email" required autocomplete="email"></label>
       <label>Contraseña${modo === 'entrar' ? '' : ' <small class="tenue">(12 caracteres o más)</small>'}<input type="password" name="contrasena" required minlength="${modo === 'entrar' ? 1 : 12}" maxlength="128" autocomplete="${modo === 'entrar' ? 'current-password' : 'new-password'}"></label>
+      ${modo === 'registro' ? '<label class="fila casilla"><input type="checkbox" name="aceptaCondiciones" required><span>Acepto las condiciones de uso y la política de privacidad</span></label>' : ''}
       <p class="error"></p>
       <button class="boton principal completo">${modo === 'entrar' ? 'Entrar' : 'Crear cuenta'}</button>
     </form>
@@ -290,7 +310,7 @@ function pintarAcceso(modo = 'entrar') {
           if (pestana === 'unirse' && !f.codigo) throw new Error('Escribe el código de invitación');
           if (pestana === 'crear' && !f.nombreEmpresa) throw new Error('Escribe el nombre de la empresa');
           r = await api('/acceso/registro', { metodo: 'POST', cuerpo: {
-            modo: pestana, email: f.email, contrasena: f.contrasena, nombreCompleto: f.nombreCompleto, dni: f.dni || undefined,
+            modo: pestana, email: f.email, contrasena: f.contrasena, nombreCompleto: f.nombreCompleto, dni: f.dni || undefined, aceptaCondiciones: f.aceptaCondiciones === 'on',
             ...(pestana === 'unirse' ? { codigo: f.codigo } : { nombreEmpresa: f.nombreEmpresa, cif: f.cif || undefined }) } });
           localStorage.removeItem(CLAVE_INVITACION);
         }
@@ -474,7 +494,8 @@ let temporizador = null;
 function ir(vista) {
   E.vista = vista; clearInterval(temporizador);
   $$('#barraPestanas button').forEach((b) => b.classList.toggle('activo', b.dataset.vista === vista));
-  ({ fichar: vistaFichar, historial: vistaHistorial, ausencias: vistaAusencias, archivo: vistaArchivo, mas: vistaMas })[vista]();
+  ({ fichar: vistaFichar, historial: vistaHistorial, ausencias: vistaAusencias, archivo: vistaArchivo, mas: vistaMas,
+    resumen: vistaResumen, clientes: vistaClientes, sugerencias: vistaSugerencias, actividad: vistaActividad, salud: vistaSalud })[vista]();
   window.scrollTo(0, 0);
 }
 
@@ -859,7 +880,7 @@ async function vistaMas() {
   mostrar(`
   <form class="tarjeta" id="formPerfil">
     <h2>Mi perfil</h2>
-    <p class="tenue peq">${escapar(E.usuario.email || '')} · ${esAdmin() ? 'Administrador' : 'Empleado'}</p>
+    <p class="tenue peq">${escapar(E.usuario.email || '')} · ${esSuperadmin() ? 'Superadministrador' : esAdmin() ? 'Administrador' : 'Empleado'}</p>
     <label>Nombre y apellidos<input name="nombreCompleto" value="${escapar(E.usuario.nombre_completo)}" required></label>
     <label>DNI/NIE<input name="dni" value="${escapar(E.usuario.dni || '')}"></label>
     <details><summary class="enlace">Cambiar contraseña</summary>
@@ -881,10 +902,14 @@ async function vistaMas() {
     <div class="fila"><h2 class="sin-margen">Equipo</h2><button class="boton principal" id="invitar">+ Invitar</button></div>
     <div id="listaEquipo" class="margen-arriba">Cargando…</div>
   </div>
-  <div class="tarjeta"><button class="boton completo" id="verAuditoria">Ver auditoría de cambios</button></div>` : ''}
+  <div class="tarjeta"><h2>Suscripción</h2><div id="cajaSuscripcion">Cargando…</div></div>
+  <div class="tarjeta"><button class="boton completo" id="verAuditoria">Ver auditoría de cambios</button>
+    <button class="boton completo margen-arriba" id="verActividad">Ver actividad de la empresa</button>
+    <button class="boton completo margen-arriba" id="exportarDatos">Descargar todos los datos de la empresa</button></div>` : ''}
+  ${esSuperadmin() ? '' : '<div class="tarjeta"><h2>Mis sugerencias</h2><div id="cajaSugerencias">Cargando…</div></div>'}
   <div class="tarjeta"><h2>Seguridad</h2><div id="cajaSeguridad">Cargando…</div></div>
   <div class="tarjeta"><button class="boton peligro completo" id="salir">Cerrar sesión</button></div>
-  <p class="tenue peq centro">Jornix v1.0</p>`, () => {
+  <p class="tenue peq centro">Jornix v1.3</p>`, () => {
     $('#formPerfil').onsubmit = async (ev) => {
       ev.preventDefault(); const f = Object.fromEntries(new FormData(ev.target));
       const cuerpo = { nombreCompleto: f.nombreCompleto, dni: f.dni || undefined };
@@ -897,6 +922,7 @@ async function vistaMas() {
     };
     $('#salir').onclick = () => cerrarSesion();
     pintarSeguridad();
+    pintarMisSugerencias();
     if (!esAdmin()) return;
     $('#formEmpresa').onsubmit = async (ev) => {
       ev.preventDefault(); const f = new FormData(ev.target);
@@ -907,6 +933,9 @@ async function vistaMas() {
     };
     $('#invitar').onclick = invitar;
     $('#verAuditoria').onclick = mostrarAuditoria;
+    $('#verActividad').onclick = () => ir('actividad');
+    $('#exportarDatos').onclick = () => abrirArchivoGuardado('/empresa/exportar', 'jornix-datos.json').catch((e) => avisar(textoError(e)));
+    pintarSuscripcion();
     pintarEquipo();
   });
 }
@@ -946,7 +975,9 @@ async function pintarEquipo() {
       <label>Nueva contraseña (opcional)<input type="password" name="contrasena" minlength="12" maxlength="128" autocomplete="new-password"></label>
       ${m.totp_activo ? '<label class="fila"><input type="checkbox" name="restablecer2fa" style="width:auto"> <span class="relleno">Quitar su autenticador (perdió el móvil)</span></label>' : ''}
       <p class="tenue peq">Cambiar la contraseña, el rol o quitar el autenticador cierra todas sus sesiones. Con contraseña nueva, deberá cambiarla al entrar.</p>
-      ${botonesDialogo()}`, async (_b, f) => {
+      ${m.rol === 'empleado' && m.activo ? '<label class="fila casilla"><input type="checkbox" name="conEscritura"><span>Al «Ver como», permitir cambios (queda registrado)</span></label>' : ''}
+      ${botonesDialogo(m.rol === 'empleado' && m.activo ? '<button class="boton" value="verComo" formnovalidate>Ver como</button>' : '')}`, async (boton, f) => {
+      if (boton === 'verComo') { setTimeout(() => entrarComo(`/usuarios/${m.id}/entrar-como`, { escritura: f.get('conEscritura') === 'on' }).catch((e) => avisar(textoError(e))), 0); return; }
       await api('/usuarios/' + m.id, { metodo: 'PATCH', cuerpo: { rol: f.get('rol'), activo: f.get('activo') === 'true', contrasena: f.get('contrasena') || undefined, restablecer_2fa: f.get('restablecer2fa') === 'on' || undefined } });
       avisar('Guardado'); pintarEquipo();
     });
@@ -974,6 +1005,348 @@ async function invitar() {
     }), 50);
   });
 }
+
+// ───────── Avisos (campana), sugerencias y banners ─────────
+async function actualizarContadorAvisos() {
+  if (!E.sesion || !E.usuario) return;
+  try {
+    const r = await api('/avisos/contador'); const c = $('#contadorAvisos');
+    c.textContent = r.no_leidos > 99 ? '99+' : r.no_leidos; c.hidden = !r.no_leidos;
+  } catch { /* sin conexión: se deja el último valor */ }
+}
+
+async function abrirAvisos() {
+  const r = await api('/avisos').catch((e) => (avisar(textoError(e)), null));
+  if (!r) return;
+  abrirDialogo(`<h2>Avisos</h2><div style="max-height:60vh;overflow:auto">${r.avisos.length ? r.avisos.map((a) => `
+    <div class="elemento ${a.leido_en ? '' : 'sin-leer'}"><div class="crece"><div class="titulo texto-libre">${escapar(a.titulo)}</div>
+    <small class="tenue">${escapar(a.texto || '')}${a.texto ? '<br>' : ''}${new Date(a.creado_en).toLocaleString('es-ES')}</small></div></div>`).join('') : '<div class="vacio">Sin avisos</div>'}</div>
+    <div class="fila hueco margen-arriba"><span class="relleno"></span><button class="boton principal" value="cancelar">Cerrar</button></div>`, async () => true);
+  if (r.no_leidos) { await api('/avisos/leer', { metodo: 'POST', cuerpo: {} }).catch(() => {}); actualizarContadorAvisos(); }
+}
+
+function sugerirMejora() {
+  abrirDialogo(`<h2>Sugerir una mejora</h2>
+    <label>Tipo<select name="tipo"><option value="idea">Una idea nueva</option><option value="mejora">Mejorar algo que ya existe</option><option value="error">Algo no funciona</option></select></label>
+    <label>Título<input name="titulo" required minlength="3" maxlength="120"></label>
+    <label>Cuéntanos más<textarea name="descripcion" rows="4" required minlength="3" maxlength="4000"></textarea></label>
+    <p class="tenue peq">Lo lee el equipo de Jornix y te avisamos aquí cuando lo valoremos.</p>${botonesDialogo()}`, async (_b, f) => {
+    await api('/sugerencias', { metodo: 'POST', cuerpo: { tipo: f.get('tipo'), titulo: f.get('titulo').trim(), descripcion: f.get('descripcion').trim(), pantalla: E.vista } });
+    avisar('¡Gracias! Hemos recibido tu sugerencia');
+  });
+}
+
+const ESTADOS_SUGERENCIA = { nueva: 'Nueva', en_estudio: 'En estudio', planificada: 'Planificada', hecha: 'Hecha', descartada: 'Descartada' };
+const TIPOS_SUGERENCIA = { idea: 'Idea', mejora: 'Mejora', error: 'Error' };
+
+async function pintarMisSugerencias() {
+  const caja = $('#cajaSugerencias'); if (!caja) return;
+  const lista = await api('/sugerencias/mias').catch(() => null);
+  if (!lista) { caja.innerHTML = '<p class="tenue peq">Sin conexión</p>'; return; }
+  caja.innerHTML = lista.length ? lista.map((s) => `<div class="elemento"><div class="crece"><div class="titulo">${escapar(s.titulo)}</div>
+    <small class="tenue">${TIPOS_SUGERENCIA[s.tipo] || s.tipo} · ${new Date(s.creado_en).toLocaleDateString('es-ES')}${s.respuesta ? '<br>Respuesta: ' + escapar(s.respuesta) : ''}</small></div>
+    <span class="etiqueta ${s.estado}">${ESTADOS_SUGERENCIA[s.estado] || s.estado}</span></div>`).join('')
+    : '<p class="tenue peq">Aún no has enviado ninguna. Usa el botón 💡 de arriba.</p>';
+}
+
+function pintarBanners() {
+  const como = $('#bannerComo'), lectura = $('#bannerSoloLectura');
+  como.hidden = !E.suplantador;
+  if (E.suplantador) como.innerHTML = `<span>👁 Estás viendo la cuenta de <b>${escapar(E.usuario.nombre_completo || E.usuario.email)}</b> (${escapar(E.suplantador.nombre || 'soporte')})</span><button class="chapa" id="salirComo">Salir</button>`;
+  if (E.suplantador) $('#salirComo').onclick = salirComo;
+  const sl = !E.suplantador && E.empresa?.solo_lectura_efectiva && E.usuario?.rol !== 'superadmin';
+  lectura.hidden = !sl;
+  if (sl) lectura.textContent = E.empresa.estado === 'prueba' ? 'Tu prueba ha terminado: la cuenta está en solo lectura. Elige un plan para seguir fichando.' : 'Tu cuenta está en solo lectura: puedes consultar tus datos pero no modificarlos. Contacta con el administrador.';
+}
+
+/** Entra en la cuenta de otra persona (superadmin → cliente, o administrador → empleado). */
+async function entrarComo(ruta, cuerpo) {
+  const origen = esNativa ? localStorage.getItem(CLAVE_TOKEN) : null;
+  const r = await api(ruta, { metodo: 'POST', cuerpo });
+  if (esNativa) { if (origen) localStorage.setItem(CLAVE_TOKEN_ORIGEN, origen); guardarToken(r.token); }
+  E.vista = 'fichar'; E.sesion = true;
+  await enrutar();
+}
+
+async function salirComo() {
+  try { await api('/acceso/salir-como', { metodo: 'POST' }); } catch (e) { return avisar(textoError(e)); }
+  if (esNativa) { const o = localStorage.getItem(CLAVE_TOKEN_ORIGEN); if (o) localStorage.setItem(CLAVE_TOKEN, o); localStorage.removeItem(CLAVE_TOKEN_ORIGEN); }
+  E.vista = 'fichar'; E.suplantador = null;
+  await enrutar();
+}
+
+/** Pregunta de confirmación (devuelve una promesa con true/false). */
+function preguntar(titulo, texto, boton = 'Aceptar') {
+  return new Promise((resolver) => {
+    let aceptado = false;
+    abrirDialogo(`<h2>${titulo}</h2><p>${texto}</p><div class="fila hueco"><span class="relleno"></span>
+      <button class="boton" value="cancelar">Cancelar</button><button class="boton peligro" value="ok">${boton}</button></div>`, async () => { aceptado = true; });
+    $('#dialogo').addEventListener('close', () => resolver(aceptado), { once: true });
+  });
+}
+
+// ───────── Tabla reutilizable: lista con búsqueda, orden, selección múltiple, acciones en bloque y exportar ─────────
+/**
+ * opciones: { id, filas, titulo(f), detalle(f), etiqueta(f), seleccion:Set, acciones:[{clave,texto,peligro}], alAccion(clave, ids),
+ *             alAbrir(f), pagina, total, limite, alPagina(n) }
+ */
+function pintarTabla(caja, o) {
+  const ids = o.filas.map((f) => f.id);
+  const todas = ids.length && ids.every((i) => o.seleccion.has(i));
+  caja.innerHTML = `
+    ${o.acciones?.length ? `<div class="fila hueco barra-tabla"><label class="fila casilla sin-margen"><input type="checkbox" id="marcarTodas" ${todas ? 'checked' : ''}><span>${o.seleccion.size ? o.seleccion.size + ' seleccionados' : 'Seleccionar todo'}</span></label>
+      <span class="relleno"></span>${o.seleccion.size ? o.acciones.map((a) => `<button class="boton ${a.peligro ? 'peligro' : ''}" data-accion="${a.clave}">${a.texto}</button>`).join('') : ''}</div>` : ''}
+    ${o.filas.length ? o.filas.map((f) => `<div class="elemento fila-tabla">
+      ${o.acciones?.length ? `<input type="checkbox" class="marca" data-id="${f.id}" ${o.seleccion.has(f.id) ? 'checked' : ''} aria-label="Seleccionar">` : ''}
+      <div class="crece abrir" data-id="${f.id}"><div class="titulo">${escapar(o.titulo(f))}</div><small class="tenue">${o.detalle(f)}</small></div>${o.etiqueta ? o.etiqueta(f) : ''}</div>`).join('')
+      : '<div class="vacio">Nada que mostrar</div>'}
+    ${o.total > o.limite ? `<div class="fila margen-arriba"><button class="boton" id="pagAnterior" ${o.pagina <= 1 ? 'disabled' : ''}>←</button>
+      <span class="tenue peq">Página ${o.pagina} de ${Math.ceil(o.total / o.limite)} · ${o.total} en total</span><button class="boton" id="pagSiguiente" ${o.pagina * o.limite >= o.total ? 'disabled' : ''}>→</button></div>` : (o.total != null ? `<p class="tenue peq centro">${o.total} en total</p>` : '')}`;
+  $$('.marca', caja).forEach((c) => (c.onchange = () => { c.checked ? o.seleccion.add(c.dataset.id) : o.seleccion.delete(c.dataset.id); pintarTabla(caja, o); }));
+  if ($('#marcarTodas', caja)) $('#marcarTodas', caja).onchange = (ev) => { ids.forEach((i) => (ev.target.checked ? o.seleccion.add(i) : o.seleccion.delete(i))); pintarTabla(caja, o); };
+  $$('[data-accion]', caja).forEach((b) => (b.onclick = () => o.alAccion(b.dataset.accion, [...o.seleccion])));
+  $$('.abrir', caja).forEach((d) => (d.onclick = () => o.alAbrir?.(o.filas.find((f) => f.id === d.dataset.id))));
+  if ($('#pagAnterior', caja)) $('#pagAnterior', caja).onclick = () => o.alPagina(o.pagina - 1);
+  if ($('#pagSiguiente', caja)) $('#pagSiguiente', caja).onclick = () => o.alPagina(o.pagina + 1);
+}
+
+const celdaCsv = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+function exportarTablaCsv(nombre, cabecera, filas) {
+  const csv = '\ufeff' + [cabecera, ...filas].map((f) => f.map(celdaCsv).join(';')).join('\r\n');
+  return guardarArchivo(`${nombre}-${claveDia(new Date())}.csv`, new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+}
+function exportarTablaPdf(nombre, titulo, cabecera, filas) {
+  if (!window.jspdf) return avisar('El generador de PDF aún no ha cargado');
+  const doc = new window.jspdf.jsPDF({ orientation: 'landscape' });
+  doc.setFontSize(14); doc.text(titulo, 14, 16);
+  doc.autoTable({ head: [cabecera], body: filas, startY: 22, styles: { fontSize: 8 }, headStyles: { fillColor: [15, 118, 110] } });
+  return guardarArchivo(`${nombre}-${claveDia(new Date())}.pdf`, doc.output('blob'));
+}
+
+// ───────── SUPERADMIN: resumen, clientes, sugerencias, actividad y salud ─────────
+const ESTADOS_CLIENTE = { prueba: 'En prueba', activa: 'Activo', suspendida: 'Suspendido' };
+const NOMBRES_PLAN = {};
+const etiquetaCliente = (c) => {
+  if (c.borrada_en) return '<span class="etiqueta rechazada">Papelera</span>';
+  if (c.estado === 'suspendida') return '<span class="etiqueta rechazada">Suspendido</span>';
+  if (c.solo_lectura_efectiva) return '<span class="etiqueta pendiente">Solo lectura</span>';
+  return `<span class="etiqueta ${c.estado === 'activa' ? 'aprobada' : 'sin_conexion'}">${ESTADOS_CLIENTE[c.estado]}</span>`;
+};
+const fechaCorta = (d) => (d ? new Date(d).toLocaleDateString('es-ES') : '—');
+
+async function vistaResumen() {
+  mostrar('<div class="tarjeta centro tenue">Cargando…</div>');
+  let r, s;
+  try { [r, s] = await Promise.all([api('/plataforma/resumen'), api('/plataforma/salud')]); }
+  catch (e) { return mostrar(`<div class="tarjeta">${escapar(textoError(e))}</div>`); }
+  const c = r.clientes;
+  mostrar(`
+  <div class="tarjeta"><h2>Clientes</h2>
+    <div class="cifras cuatro"><div><span>${c.activos}</span><small>Activos</small></div><div><span>${c.en_prueba}</span><small>En prueba</small></div>
+      <div><span>${c.solo_lectura}</span><small>Solo lectura</small></div><div><span>${c.suspendidos}</span><small>Suspendidos</small></div></div>
+    <p class="tenue peq centro">${r.usuarios} usuarios en total · ingresos del mes: ${r.ingresos_mes_centimos == null ? 'pendiente de conectar Stripe' : formatoEuros(r.ingresos_mes_centimos / 100)}</p></div>
+  <div class="tarjeta"><div class="fila"><h2 class="sin-margen">Sugerencias nuevas</h2><button class="boton" data-ir="sugerencias">${r.sugerencias_nuevas} ›</button></div></div>
+  <div class="tarjeta"><h2>Pruebas que caducan esta semana</h2>${r.pruebas_que_caducan.length ? r.pruebas_que_caducan.map((p) => `<div class="elemento"><div class="crece"><div class="titulo">${escapar(p.nombre)}</div>
+    <small class="tenue">Caduca el ${fechaCorta(p.prueba_hasta)}</small></div></div>`).join('') : '<p class="tenue peq">Ninguna.</p>'}</div>
+  <div class="tarjeta"><div class="fila"><h2 class="sin-margen">Salud del sistema</h2><span class="etiqueta ${s.semaforo === 'ok' ? 'aprobada' : 'pendiente'}">${s.semaforo === 'ok' ? 'Todo bien' : 'Revisar'}</span></div>
+    ${s.avisos.map((a) => `<p class="peq">⚠️ ${escapar(a)}</p>`).join('')}<button class="enlace" data-ir="salud">Ver detalle</button></div>`,
+  () => $$('[data-ir]').forEach((b) => (b.onclick = () => ir(b.dataset.ir))));
+}
+
+const FILTRO_CLIENTES = { q: '', vista: 'activos', estado: '', orden: 'creado_en', dir: 'desc', pagina: 1, sel: new Set() };
+
+async function vistaClientes() {
+  const f = FILTRO_CLIENTES;
+  if (!Object.keys(NOMBRES_PLAN).length) (await api('/plataforma/planes').catch(() => [])).forEach((p) => (NOMBRES_PLAN[p.clave] = p.nombre));
+  mostrar(`
+  <div class="tarjeta">
+    <div class="fila"><h2 class="sin-margen">Clientes</h2><button class="boton principal" id="nuevoCliente">+ Nuevo</button></div>
+    <input type="search" id="buscarCliente" placeholder="Buscar por nombre o CIF" value="${escapar(f.q)}" class="margen-arriba">
+    <div class="segmento ancho margen-arriba" id="vistasCliente">${[['activos', 'Activos'], ['archivados', 'Archivados'], ['papelera', 'Papelera']].map(([k, t]) => `<button data-vista-cliente="${k}" class="${f.vista === k ? 'activo' : ''}">${t}</button>`).join('')}</div>
+    <div class="fila hueco margen-arriba">
+      <label>Estado<select id="filtroEstado"><option value="">Todos</option>${[['prueba', 'En prueba'], ['activa', 'Activos'], ['suspendida', 'Suspendidos'], ['solo_lectura', 'Solo lectura']].map(([k, t]) => `<option value="${k}" ${f.estado === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+      <label>Ordenar por<select id="ordenCliente">${[['creado_en', 'Fecha de alta'], ['nombre', 'Nombre'], ['plan', 'Plan'], ['usuarios', 'Usuarios'], ['prueba_hasta', 'Fin de prueba']].map(([k, t]) => `<option value="${k}" ${f.orden === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+      <button class="boton icono" id="dirCliente" aria-label="Cambiar sentido">${f.dir === 'asc' ? '↑' : '↓'}</button></div>
+    <div class="fila hueco"><button class="boton" id="csvClientes">CSV</button><button class="boton" id="pdfClientes">PDF</button></div>
+  </div>
+  <div class="tarjeta" id="listaClientes">Cargando…</div>`, () => {
+    let debounce; let ultimas = [];
+    const cargar = async () => {
+      const caja = $('#listaClientes');
+      try {
+        const r = await api('/plataforma/clientes', { parametros: { q: f.q || undefined, vista: f.vista, estado: f.estado || undefined, orden: f.orden, dir: f.dir, pagina: f.pagina, limite: 25 } });
+        ultimas = r.filas;
+        const acciones = f.vista === 'activos' ? [{ clave: 'archivar', texto: 'Archivar' }, { clave: 'suspender', texto: 'Suspender' }, { clave: 'reactivar', texto: 'Reactivar' }, { clave: 'papelera', texto: 'Papelera', peligro: true }]
+          : f.vista === 'archivados' ? [{ clave: 'desarchivar', texto: 'Desarchivar' }, { clave: 'papelera', texto: 'Papelera', peligro: true }] : [{ clave: 'restaurar', texto: 'Restaurar' }];
+        pintarTabla(caja, {
+          filas: r.filas, seleccion: f.sel, acciones, total: r.total, pagina: r.pagina, limite: r.limite,
+          titulo: (c) => c.nombre,
+          detalle: (c) => `${NOMBRES_PLAN[c.plan] || c.plan} · ${c.usuarios} usuarios${c.estado === 'prueba' ? ' · prueba hasta ' + fechaCorta(c.prueba_hasta) : ''}`,
+          etiqueta: etiquetaCliente,
+          alAbrir: (c) => fichaCliente(c.id, cargar),
+          alPagina: (n) => { f.pagina = n; cargar(); },
+          alAccion: async (accion, idsSel) => {
+            if (['papelera', 'suspender'].includes(accion) && !(await preguntar(accion === 'papelera' ? 'Mandar a la papelera' : 'Suspender clientes',
+              `${idsSel.length} cliente(s). ${accion === 'suspender' ? 'Sus usuarios no podrán entrar hasta reactivarlos.' : 'Podrás restaurarlos mientras estén en la papelera.'}`, 'Continuar'))) return;
+            try { const x = await api('/plataforma/clientes/acciones', { metodo: 'POST', cuerpo: { ids: idsSel, accion } }); f.sel.clear(); avisar(`${x.afectados} cliente(s) actualizados`); cargar(); }
+            catch (e) { avisar(textoError(e)); }
+          },
+        });
+      } catch (e) { caja.innerHTML = `<p class="error">${escapar(textoError(e))}</p>`; }
+    };
+    const filasExport = () => ultimas.map((c) => [c.nombre, c.cif || '', NOMBRES_PLAN[c.plan] || c.plan, ESTADOS_CLIENTE[c.estado], c.solo_lectura_efectiva ? 'sí' : 'no', c.usuarios, fechaCorta(c.prueba_hasta), fechaCorta(c.creado_en)]);
+    const cabecera = ['Nombre', 'CIF', 'Plan', 'Estado', 'Solo lectura', 'Usuarios', 'Fin de prueba', 'Alta'];
+    $('#buscarCliente').oninput = (ev) => { clearTimeout(debounce); debounce = setTimeout(() => { f.q = ev.target.value; f.pagina = 1; cargar(); }, 300); };
+    $$('[data-vista-cliente]').forEach((b) => (b.onclick = () => { f.vista = b.dataset.vistaCliente; f.pagina = 1; f.sel.clear(); vistaClientes(); }));
+    $('#filtroEstado').onchange = (ev) => { f.estado = ev.target.value; f.pagina = 1; cargar(); };
+    $('#ordenCliente').onchange = (ev) => { f.orden = ev.target.value; cargar(); };
+    $('#dirCliente').onclick = (ev) => { f.dir = f.dir === 'asc' ? 'desc' : 'asc'; ev.target.textContent = f.dir === 'asc' ? '↑' : '↓'; cargar(); };
+    $('#csvClientes').onclick = () => exportarTablaCsv('clientes', cabecera, filasExport());
+    $('#pdfClientes').onclick = () => exportarTablaPdf('clientes', 'Clientes de Jornix', cabecera, filasExport());
+    $('#nuevoCliente').onclick = () => nuevoCliente(cargar);
+    cargar();
+  });
+}
+
+function nuevoCliente(alTerminar) {
+  const planes = Object.entries(NOMBRES_PLAN);
+  abrirDialogo(`<h2>Nuevo cliente</h2>
+    <label>Nombre de la empresa<input name="nombre" required maxlength="120"></label>
+    <label>CIF<input name="cif" maxlength="20"></label>
+    <label>Plan<select name="plan">${planes.map(([k, n]) => `<option value="${k}">${escapar(n)}</option>`).join('')}</select></label>
+    <label>Email del administrador<input type="email" name="emailAdmin" required autocomplete="off"></label>
+    <label>Nombre del administrador<input name="nombreAdmin" maxlength="120"></label>
+    <p class="tenue peq">Le enviamos un enlace de 72 horas para elegir su contraseña. Empieza con 14 días de prueba gratuita.</p>${botonesDialogo()}`, async (_b, f) => {
+    const r = await api('/plataforma/clientes', { metodo: 'POST', cuerpo: { nombre: f.get('nombre').trim(), cif: f.get('cif').trim() || undefined, plan: f.get('plan'), emailAdmin: f.get('emailAdmin').trim(), nombreAdmin: f.get('nombreAdmin').trim() || undefined } });
+    avisar('Cliente creado e invitación enviada'); alTerminar();
+    setTimeout(() => abrirDialogo(`<h2>Invitación enviada</h2><p class="peq tenue">Si el correo no llega, comparte este enlace (vale 72 horas y una sola vez):</p>
+      <input readonly value="${escapar(r.enlace)}" onclick="this.select()"><div class="fila hueco margen-arriba"><span class="relleno"></span><button class="boton principal" value="cancelar">Cerrar</button></div>`, async () => true), 50);
+  });
+}
+
+async function fichaCliente(id, alTerminar) {
+  const r = await api('/plataforma/clientes/' + id).catch((e) => (avisar(textoError(e)), null));
+  if (!r) return;
+  const e = r.empresa;
+  abrirDialogo(`<h2>${escapar(e.nombre)}</h2>
+    <p class="tenue peq">${r.uso.usuarios} de ${r.uso.limite_usuarios} usuarios · ${(r.uso.almacenamiento_bytes / 1048576).toFixed(1)} MB · alta ${fechaCorta(e.creado_en)}${e.condiciones_aceptadas_en ? ` · condiciones ${escapar(e.condiciones_version)} aceptadas el ${fechaCorta(e.condiciones_aceptadas_en)}` : ''}</p>
+    <div class="fila hueco"><label>Plan<select name="plan">${Object.entries(NOMBRES_PLAN).map(([k, n]) => `<option value="${k}" ${e.plan === k ? 'selected' : ''}>${escapar(n)}</option>`).join('')}</select></label>
+      <label>Estado<select name="estado">${Object.entries(ESTADOS_CLIENTE).map(([k, n]) => `<option value="${k}" ${e.estado === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
+    <label>Fin de la prueba<input type="date" name="prueba_hasta" value="${e.prueba_hasta ? String(e.prueba_hasta).slice(0, 10) : ''}"></label>
+    <label class="fila casilla"><input type="checkbox" name="solo_lectura" ${e.solo_lectura ? 'checked' : ''}><span>Forzar solo lectura (impago u otro motivo)</span></label>
+    <label>Notas internas (el cliente no las ve)<textarea name="notas_internas" rows="3" maxlength="2000">${escapar(e.notas_internas || '')}</textarea></label>
+    <h3>Usuarios</h3>
+    ${r.usuarios.map((u) => `<div class="elemento"><div class="crece"><div class="titulo">${escapar(u.nombre_completo || u.email)}</div>
+      <small class="tenue">${escapar(u.email)} · ${u.rol === 'admin' ? 'Administrador' : 'Empleado'}${u.activo ? '' : ' · baja'}</small></div>
+      ${u.activo ? `<button type="button" class="boton" data-como="${u.id}">Entrar como</button>` : ''}</div>`).join('')}
+    <label class="fila casilla margen-arriba"><input type="checkbox" id="comoEscritura"><span>Entrar con permiso de escritura (queda registrado)</span></label>
+    <h3>Actividad reciente</h3>
+    <div style="max-height:160px;overflow:auto">${r.actividad.length ? r.actividad.map((a) => `<div class="peq"><span class="tenue">${new Date(a.creado_en).toLocaleString('es-ES')}</span> ${escapar(nombreActividad(a.tipo))}${a.usuario ? ' · ' + escapar(a.usuario) : ''}${a.suplantador ? ' (vía ' + escapar(a.suplantador) + ')' : ''}</div>`).join('') : '<p class="tenue peq">Sin actividad.</p>'}</div>
+    ${botonesDialogo(e.borrada_en ? '<button class="boton peligro" value="borrar" formnovalidate>Borrar definitivamente</button>' : '')}`, async (boton, f) => {
+    if (boton === 'borrar') {
+      // La confirmación usa el mismo diálogo, así que se cierra este y se pregunta después
+      $('#dialogo').close();
+      setTimeout(async () => {
+        if (!(await preguntar('Borrado definitivo', `Se borrarán ${escapar(e.nombre)} y todos sus datos (usuarios, fichajes, archivos). No se puede deshacer.`, 'Borrar para siempre'))) return;
+        try { await api('/plataforma/clientes/' + id, { metodo: 'DELETE' }); avisar('Cliente borrado'); alTerminar(); } catch (err) { avisar(textoError(err)); }
+      }, 50);
+      return true;
+    }
+    await api('/plataforma/clientes/' + id, { metodo: 'PATCH', cuerpo: {
+      plan: f.get('plan'), estado: f.get('estado'), prueba_hasta: f.get('prueba_hasta') || undefined,
+      solo_lectura: f.get('solo_lectura') === 'on', notas_internas: f.get('notas_internas') } });
+    avisar('Cliente guardado'); alTerminar();
+  });
+  $$('[data-como]').forEach((b) => (b.onclick = async () => {
+    try { const escritura = $('#comoEscritura').checked; $('#dialogo').close(); await entrarComo(`/plataforma/clientes/${id}/entrar-como`, { usuario_id: b.dataset.como, escritura }); }
+    catch (err) { avisar(textoError(err)); }
+  }));
+}
+
+async function vistaSugerencias() {
+  const filtro = vistaSugerencias.filtro || 'nueva';
+  mostrar(`<div class="tarjeta"><h2>Sugerencias</h2><div class="segmento ancho" id="filtroSugerencias">${[['nueva', 'Nuevas'], ['', 'Todas'], ['planificada', 'Planificadas'], ['hecha', 'Hechas']].map(([k, t]) => `<button data-estado="${k}" class="${filtro === k ? 'activo' : ''}">${t}</button>`).join('')}</div></div>
+    <div class="tarjeta" id="listaSugerencias">Cargando…</div>`, async () => {
+    $$('#filtroSugerencias button').forEach((b) => (b.onclick = () => { vistaSugerencias.filtro = b.dataset.estado; vistaSugerencias(); }));
+    const filas = await api('/plataforma/sugerencias', { parametros: { estado: filtro || undefined } }).catch((e) => (avisar(textoError(e)), []));
+    $('#listaSugerencias').innerHTML = filas.length ? filas.map((s) => `<div class="elemento"><div class="crece abrir" data-id="${s.id}"><div class="titulo">${escapar(s.titulo)}</div>
+      <small class="tenue">${TIPOS_SUGERENCIA[s.tipo]} · ${escapar(s.empresa)} · ${escapar(s.usuario)} · ${fechaCorta(s.creado_en)}${s.pantalla ? ' · desde ' + escapar(s.pantalla) : ''}</small></div>
+      <span class="etiqueta ${s.estado}">${ESTADOS_SUGERENCIA[s.estado]}</span></div>`).join('') : '<div class="vacio">Sin sugerencias</div>';
+    $$('#listaSugerencias .abrir').forEach((d) => (d.onclick = () => {
+      const s = filas.find((x) => x.id === d.dataset.id);
+      abrirDialogo(`<h2>${escapar(s.titulo)}</h2><p class="tenue peq">${TIPOS_SUGERENCIA[s.tipo]} · ${escapar(s.empresa)} · ${escapar(s.usuario)}</p><p style="white-space:pre-wrap">${escapar(s.descripcion)}</p>
+        <label>Estado<select name="estado">${Object.entries(ESTADOS_SUGERENCIA).map(([k, n]) => `<option value="${k}" ${s.estado === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+        <label>Respuesta para la persona (le llega como aviso)<textarea name="respuesta" rows="3" maxlength="2000">${escapar(s.respuesta || '')}</textarea></label>${botonesDialogo()}`, async (_b, f) => {
+        await api('/plataforma/sugerencias/' + s.id, { metodo: 'PATCH', cuerpo: { estado: f.get('estado'), respuesta: f.get('respuesta').trim() || undefined } });
+        avisar('Guardado'); vistaSugerencias();
+      });
+    }));
+  });
+}
+
+const ETIQUETAS_ACTIVIDAD = { cliente_creado: 'Cliente creado', cliente_modificado: 'Cliente modificado', entrar_como: 'Entró como otra persona', accion_como: 'Acción viendo otra cuenta',
+  inicio_sesion: 'Inicio de sesión', alta_usuario: 'Alta de usuario', cliente_archivar: 'Cliente archivado', cliente_papelera: 'Cliente a la papelera', cliente_suspender: 'Cliente suspendido', usuario_modificado: 'Usuario modificado', invitacion_creada: 'Invitación creada', exportacion_datos: 'Exportación de datos', sugerencia_respondida: 'Sugerencia respondida' };
+const nombreActividad = (t) => ETIQUETAS_ACTIVIDAD[t] || t.replace(/_/g, ' ');
+
+/** Actividad: la plataforma ve todo; el administrador del cliente, solo lo de su empresa. */
+async function vistaActividad() {
+  const plataforma = E.usuario.rol === 'superadmin';
+  const f = vistaActividad.filtro || (vistaActividad.filtro = { tipo: '', desde: '', hasta: '', pagina: 1 });
+  mostrar(`<div class="tarjeta"><h2>Actividad</h2>
+    <div class="fila hueco"><label>Tipo<input id="filtroTipo" value="${escapar(f.tipo)}" placeholder="entrar_como…"></label><label>Desde<input type="date" id="filtroDesde" value="${f.desde}"></label><label>Hasta<input type="date" id="filtroHasta" value="${f.hasta}"></label></div>
+    <div class="fila hueco"><button class="boton" id="csvActividad">CSV</button></div></div><div class="tarjeta" id="listaActividad">Cargando…</div>`, async () => {
+    let filas = [];
+    const cargar = async () => {
+      try {
+        const r = await api(plataforma ? '/plataforma/actividad' : '/actividad', { parametros: { tipo: f.tipo || undefined, desde: f.desde || undefined, hasta: f.hasta ? f.hasta + 'T23:59:59' : undefined, pagina: f.pagina, limite: 50 } });
+        filas = r.filas;
+        $('#listaActividad').innerHTML = (filas.length ? filas.map((a) => `<div class="elemento"><div class="crece"><div class="titulo texto-libre">${escapar(nombreActividad(a.tipo))}</div>
+          <small class="tenue">${new Date(a.creado_en).toLocaleString('es-ES')}${a.empresa ? ' · ' + escapar(a.empresa) : ''}${a.usuario ? ' · ' + escapar(a.usuario) : ''}${a.suplantador ? ' · vía ' + escapar(a.suplantador) : ''}${a.ip ? ' · ' + escapar(a.ip) : ''}</small></div></div>`).join('') : '<div class="vacio">Sin actividad</div>')
+          + `<div class="fila margen-arriba"><button class="boton" id="actAnterior" ${f.pagina <= 1 ? 'disabled' : ''}>←</button><span class="tenue peq">Página ${f.pagina}</span><button class="boton" id="actSiguiente" ${filas.length < r.limite ? 'disabled' : ''}>→</button></div>`;
+        $('#actAnterior').onclick = () => { f.pagina--; cargar(); }; $('#actSiguiente').onclick = () => { f.pagina++; cargar(); };
+      } catch (e) { $('#listaActividad').innerHTML = `<p class="error">${escapar(textoError(e))}</p>`; }
+    };
+    const refrescar = () => { f.tipo = $('#filtroTipo').value.trim(); f.desde = $('#filtroDesde').value; f.hasta = $('#filtroHasta').value; f.pagina = 1; cargar(); };
+    ['#filtroTipo', '#filtroDesde', '#filtroHasta'].forEach((s) => ($(s).onchange = refrescar));
+    $('#csvActividad').onclick = () => exportarTablaCsv('actividad', ['Fecha', 'Tipo', 'Empresa', 'Usuario', 'Vía', 'IP'], filas.map((a) => [new Date(a.creado_en).toLocaleString('es-ES'), a.tipo, a.empresa || '', a.usuario || '', a.suplantador || '', a.ip || '']));
+    cargar();
+  });
+}
+
+async function vistaSalud() {
+  mostrar('<div class="tarjeta centro tenue">Cargando…</div>');
+  const s = await api('/plataforma/salud').catch((e) => (mostrar(`<div class="tarjeta">${escapar(textoError(e))}</div>`), null));
+  if (!s) return;
+  const fila = (t, v, bien) => `<div class="elemento"><div class="crece">${t}</div><span class="etiqueta ${bien === false ? 'pendiente' : bien ? 'aprobada' : ''}">${escapar(v)}</span></div>`;
+  mostrar(`<div class="tarjeta"><div class="fila"><h2 class="sin-margen">Salud del sistema</h2><span class="etiqueta ${s.semaforo === 'ok' ? 'aprobada' : 'pendiente'}">${s.semaforo === 'ok' ? 'Todo bien' : 'Revisar'}</span></div>
+    ${s.avisos.map((a) => `<p class="peq">⚠️ ${escapar(a)}</p>`).join('')}</div>
+  <div class="tarjeta">${fila('Base de datos', `${s.base_datos.ms} ms`, s.base_datos.ok && s.base_datos.ms < 1000)}
+    ${fila('Accesos fallidos (24 h)', String(s.accesos.fallidos_24h))}${fila('Cuentas bloqueadas ahora', String(s.accesos.bloqueos_activos), s.accesos.bloqueos_activos <= 5)}
+    ${fila('Sesiones activas', String(s.sesiones_activas))}${fila('Archivos guardados', (s.almacenamiento.archivos_bytes / 1048576).toFixed(1) + ' MB')}
+    ${s.almacenamiento.disco ? fila('Disco libre', `${s.almacenamiento.disco.libre_gb} de ${s.almacenamiento.disco.total_gb} GB`, s.almacenamiento.disco.libre_gb >= 2) : ''}
+    ${fila('Copia de seguridad', s.copias === 'sin configurar' ? 'sin configurar' : s.copias ? (s.copias.ok ? 'correcta · ' + new Date(s.copias.ultima).toLocaleString('es-ES') : 'falló') : 'sin datos', s.copias === 'sin configurar' ? undefined : !!s.copias?.ok)}
+    ${fila('Correo (SMTP)', s.correo, s.correo === 'configurado')}${fila('Stripe', s.stripe)}
+    ${fila('Versión de Node', s.versiones.node)}${fila('Migraciones', `${s.versiones.migraciones} · ${s.versiones.ultima_migracion}`)}</div>`);
+}
+
+// ───────── ADMINISTRADOR: suscripción, actividad y exportar datos (dentro de «Más») ─────────
+async function pintarSuscripcion() {
+  const caja = $('#cajaSuscripcion'); if (!caja) return;
+  const s = await api('/suscripcion').catch(() => null);
+  if (!s) { caja.innerHTML = '<p class="tenue peq">Sin conexión</p>'; return; }
+  const pct = Math.min(100, Math.round((s.uso.usuarios / s.uso.limite_usuarios) * 100));
+  const estado = s.solo_lectura ? 'Solo lectura' : s.estado === 'prueba' ? `Prueba gratuita hasta el ${fechaCorta(s.prueba_hasta)}` : 'Activa';
+  caja.innerHTML = `<div class="fila"><div><div class="titulo">Plan ${escapar(s.plan.nombre)}</div><small class="tenue">${estado}</small></div><span class="etiqueta ${s.solo_lectura ? 'pendiente' : 'aprobada'}">${s.solo_lectura ? 'Solo lectura' : 'Al día'}</span></div>
+    <p class="peq margen-arriba sin-margen">Usuarios: ${s.uso.usuarios} de ${s.uso.limite_usuarios}</p><div class="progreso"><div style="width:${pct}%"></div></div>
+    <p class="peq tenue">Archivos: ${(s.uso.almacenamiento_bytes / 1048576).toFixed(1)} MB de ${(s.uso.limite_almacenamiento_bytes / 1048576).toFixed(0)} MB · ${formatoEuros(s.plan.precio_centimos / 100)}/${s.plan.periodicidad === 'mes' ? 'mes' : 'año'} IVA incluido</p>
+    <p class="tenue peq">Para cambiar de plan o pagar, escríbenos: pronto podrás hacerlo desde aquí.</p>`;
+}
+
+// ───────── Arranque de la parte de plataforma ─────────
+setInterval(actualizarContadorAvisos, 60000);
+$('#botonAvisos').onclick = abrirAvisos;
+$('#botonSugerir').onclick = sugerirMejora;
+$('#botonPerfil').onclick = () => ir('mas');
 
 // ───────── PWA: instalación y service worker ─────────
 let avisoInstalacion = null;

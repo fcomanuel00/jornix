@@ -16,6 +16,12 @@ Léelo antes de abrir archivos: indica qué tocar para cada cosa.
 | Ausencias | `ausencias/ausencias.controller.ts` | Bd, Acceso | `/ausencias` |
 | Archivos | `archivos/archivos.controller.ts` | Bd, Acceso, multer | `/nominas`, `/documentos` |
 | Salud | `salud.controller.ts` | nada | `/salud` |
+| Planes | `config/planes.ts` | nada | planes, precios (céntimos), límites, `enSoloLectura()` |
+| Actividad | `actividad.service.ts` | Bd | tabla `actividad` (solo inserción) |
+| Avisos | `avisos/avisos.service.ts`, `avisos.controller.ts` | Bd, Correos | `/avisos`, `/avisos/contador`, `/avisos/leer` (campana) |
+| Sugerencias | `sugerencias/sugerencias.controller.ts` | Bd, Avisos | `/sugerencias`, `/sugerencias/mias` |
+| Plataforma | `plataforma/plataforma.controller.ts` (solo superadmin; para el resto 404) | Bd, Sesiones, Actividad | `/plataforma/*`: resumen, clientes (+acciones, entrar-como), actividad, sugerencias, salud |
+| Comandos | `cli.ts` | Bd | `npm run superadmin -- crear-superadmin <email> "<Nombre>"`, `restablecer-2fa <email>` |
 
 Base de datos: `api/migraciones/001_inicial.sql` (tablas, trigger `auditar_jornada`, función `fichar`).
 Tests: `api/test/api.test.ts`.
@@ -25,7 +31,7 @@ Tests: `api/test/api.test.ts`.
 | Nodo | Archivo | Qué hace |
 |---|---|---|
 | Página | `index.html` | Estructura, barra de pestañas, diálogo |
-| Lógica | `app.js` | Vistas: fichar, historial, ausencias, archivo (nóminas/documentos), más (perfil, empresa, equipo) |
+| Lógica | `app.js` | Vistas del equipo: fichar, historial, ausencias, archivo, más (perfil, empresa, equipo, suscripción, sugerencias). Vistas de plataforma: resumen, clientes, sugerencias, actividad, salud. Componentes: `pintarTabla` (selección múltiple, acciones en bloque, paginación), `preguntar`, campana, banner «entrar como» |
 | Estilos | `estilos.css` | Tema y componentes |
 | Configuración | `configuracion.js` | `URL_API`, `URL_WEB` (el APK la sobrescribe al compilar) |
 | Sin conexión | `sw.js` | Caché de la interfaz |

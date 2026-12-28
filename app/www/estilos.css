@@ -123,3 +123,24 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
 
 [hidden] { display: none !important; }
 .clave-manual { font-family: ui-monospace, monospace; font-size: .95rem; letter-spacing: 1px; word-break: break-all; user-select: all; }
+
+/* Plataforma, avisos, banners y tablas */
+.chapa.con-insignia { position: relative; }
+.insignia { position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 99px; background: var(--peligro); color: #fff; font-size: .7rem; line-height: 18px; text-align: center; }
+.banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 16px; font-size: .85rem; font-weight: 600; }
+.banner-como { background: #4338ca; color: #fff; position: sticky; top: 56px; z-index: 4; }
+.banner-lectura { background: #fef3c7; color: #92400e; }
+.elemento.sin-leer { background: color-mix(in srgb, var(--principal) 8%, transparent); }
+.texto-libre { white-space: normal !important; }
+.casilla { color: var(--texto); gap: 8px; justify-content: flex-start; }
+.casilla input { width: auto; min-height: 0; margin: 0; flex: none; }
+.cifras.cuatro { grid-template-columns: repeat(4, 1fr); }
+.fila-tabla { gap: 10px; }
+.fila-tabla .marca { width: 22px; min-height: 22px; margin: 0; flex: none; }
+.fila-tabla .abrir { cursor: pointer; }
+.barra-tabla { padding-bottom: 8px; border-bottom: 1px solid var(--linea); }
+.etiqueta.nueva { background: #e0e7ff; color: #3730a3; }
+.etiqueta.en_estudio, .etiqueta.planificada { background: #fef3c7; color: #92400e; }
+.etiqueta.hecha { background: #dcfce7; color: #166534; }
+.etiqueta.descartada { background: var(--linea); color: var(--tenue); }
+h3 { font-size: .9rem; margin: 14px 0 6px; }

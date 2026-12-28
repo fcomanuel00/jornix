@@ -9,7 +9,7 @@ Estado del desarrollo por pasos (seguridad nivel **alta**). Se marca al terminar
 | 2.2 | Sesiones en BD, cookies HttpOnly + CSRF, «Mis sesiones», cambio obligatorio de claves cortas | hecho |
 | 2.3 | Invitaciones por enlace de 72 h, recuperar contraseña (1 h), correo SMTP | hecho |
 | 2.4 | Autenticador TOTP obligatorio para administradores, códigos de recuperación, dispositivos de confianza | hecho |
-| 3 | Superadmin (creado por comando), planes en archivo de configuración, panel del cliente, entrar como, salud, avisos y mensajes | pendiente |
+| 3 | Superadmin (creado por comando), planes en archivo de configuración, panel de plataforma (clientes con tabla, papelera y acciones en bloque), entrar como, salud, actividad, avisos (campana) y sugerencias, solo lectura y suspensión | hecho |
 | 4 | Cifrado de archivos con rotación, tipo real de archivo, antivirus (ClamAV), auditoría inmutable de todo el sistema | pendiente |
 | 5 | Partes de baja (IT) y documentos de prevención de riesgos | pendiente |
 | 6 | Canal de acoso (normal y de género) según Ley 2/2023: anónimo, acuse en 7 días, respuesta en 3 meses, solo el responsable designado | pendiente |

@@ -19,21 +19,21 @@
     </div>
     <div class="fila hueco">
       <span id="avisoSinConexion" class="chapa" hidden>Sin conexión</span>
+      <button id="botonSugerir" class="chapa" hidden aria-label="Sugerir una mejora" title="Sugerir una mejora">💡</button>
+      <button id="botonAvisos" class="chapa con-insignia" hidden aria-label="Avisos" title="Avisos">🔔<b id="contadorAvisos" class="insignia" hidden>0</b></button>
+      <button id="botonPerfil" class="chapa" hidden aria-label="Mi perfil" title="Mi perfil">👤</button>
       <button id="botonInstalar" class="chapa" hidden>Instalar</button>
     </div>
   </header>
+
+  <div id="bannerComo" class="banner banner-como" hidden></div>
+  <div id="bannerSoloLectura" class="banner banner-lectura" hidden></div>
 
   <main id="principal">
     <div class="tarjeta centro tenue">Cargando…</div>
   </main>
 
-  <nav class="barra-pestanas" id="barraPestanas" hidden>
-    <button data-vista="fichar"><span>⏱</span>Fichar</button>
-    <button data-vista="historial"><span>📊</span>Historial</button>
-    <button data-vista="ausencias"><span>🏖</span>Ausencias</button>
-    <button data-vista="archivo"><span>📁</span>Nóminas</button>
-    <button data-vista="mas"><span>☰</span>Más</button>
-  </nav>
+  <nav class="barra-pestanas" id="barraPestanas" hidden></nav>
 
   <dialog id="dialogo"><form method="dialog" id="formDialogo"></form></dialog>
   <div id="avisoFlotante" class="aviso-flotante" hidden></div>

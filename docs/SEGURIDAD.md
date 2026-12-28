@@ -16,6 +16,11 @@ Jornix guarda nóminas, DNI, registros de jornada y (próximamente) partes de ba
 | Invitaciones | Enlace de un solo uso, 72 h, código de 16 caracteres, opcionalmente ligado a un email y anulable. La persona elige su contraseña (nunca se envían contraseñas) | `empresa.controller.ts` |
 | Cifrado | AES-256-GCM con rotación de claves (`CLAVES_CIFRADO`, la última cifra y todas descifran) | `cifrado.service.ts` |
 | Aislamiento | El id de empresa sale siempre de la sesión; si algo no es tuyo, 404. Pruebas automáticas de acceso cruzado | `api/test/api.test.ts` |
+| Superadmin | Solo se crea con el comando `crear-superadmin` en el servidor (nunca por la web). Recibe un enlace de 24 h y un solo uso para elegir contraseña; el autenticador es obligatorio. Su zona `/plataforma` responde 404 a cualquier otro usuario | `cli.ts`, `plataforma.controller.ts` |
+| Entrar como | El superadmin (a un cliente) y el administrador (a un empleado suyo) pueden ver su cuenta: por defecto solo lectura, 2 h máximo, nunca se pueden cambiar contraseña, autenticador ni sesiones desde ahí, y cada acción queda en `actividad` con quién la hizo | `sesiones.service.ts`, `acceso.guard.ts` |
+| Actividad | Tabla de solo inserción (un trigger impide `UPDATE`, `DELETE` y `TRUNCATE`) y sin clave foránea, así que sobrevive al borrado de un cliente. Cada empresa solo ve la suya | migración `004_plataforma.sql` |
+| Suspensión y solo lectura | Una empresa suspendida no puede entrar y sus sesiones se cierran al instante. En solo lectura (impago o prueba terminada) todo lo que modifica datos devuelve 402 | `acceso.guard.ts`, `config/planes.ts` |
+| Condiciones | Para crear cuenta hay que aceptar las condiciones; se guarda fecha y versión | `acceso.controller.ts` |
 | Entradas | `ValidationPipe` con `whitelist` y `forbidNonWhitelisted`; SQL siempre parametrizado; cabeceras con `helmet` | `main.ts` |
 
 ## Pendiente (ver `docs/plan.md`)
