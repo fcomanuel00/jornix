@@ -1,13 +1,14 @@
-import { BadRequestException, Body, ConflictException, Controller, Get, HttpCode, HttpException, Patch, Post, Req, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Get, HttpCode, Patch, Post, Req, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import bcrypt from 'bcryptjs';
 import { IsEmail, IsIn, IsOptional, IsString, Length, MaxLength, MinLength } from 'class-validator';
 import { Bd } from '../bd.service.js';
 import { Publica, type UsuarioSesion, UsuarioActual } from './acceso.guard.js';
+import { anotarFallo, comprobarBloqueo, limpiarFallos } from './bloqueo.js';
+import { cifrarContrasena, comprobarContrasena, gastarTiempo, LARGO_MAXIMO, LARGO_MINIMO } from './contrasenas.js';
 
 class RegistroDto {
   @IsEmail({}, { message: 'Email no válido' }) email: string;
-  @IsString() @MinLength(8, { message: 'La contraseña debe tener al menos 8 caracteres' }) @MaxLength(100) contrasena: string;
+  @IsString() @MinLength(LARGO_MINIMO, { message: `La contraseña debe tener entre ${LARGO_MINIMO} y ${LARGO_MAXIMO} caracteres` }) @MaxLength(LARGO_MAXIMO, { message: `La contraseña debe tener entre ${LARGO_MINIMO} y ${LARGO_MAXIMO} caracteres` }) contrasena: string;
   @IsString() @Length(2, 120, { message: 'Escribe tu nombre' }) nombreCompleto: string;
   @IsOptional() @IsString() @MaxLength(20) dni?: string;
   @IsIn(['crear', 'unirse']) modo: 'crear' | 'unirse';
@@ -18,26 +19,14 @@ class RegistroDto {
 
 class EntrarDto {
   @IsEmail({}, { message: 'Email no válido' }) email: string;
-  @IsString() @MaxLength(100) contrasena: string;
+  @IsString() @MaxLength(LARGO_MAXIMO) contrasena: string;
 }
 
 class ActualizarYoDto {
   @IsOptional() @IsString() @Length(2, 120) nombreCompleto?: string;
   @IsOptional() @IsString() @MaxLength(20) dni?: string;
   @IsOptional() @IsString() contrasenaActual?: string;
-  @IsOptional() @IsString() @MinLength(8, { message: 'La contraseña debe tener al menos 8 caracteres' }) @MaxLength(100) contrasenaNueva?: string;
-}
-
-// Límite simple contra fuerza bruta: 10 intentos fallidos por IP+email cada 15 min
-const intentos = new Map<string, { n: number; hasta: number }>();
-function comprobarIntentos(clave: string) {
-  const a = intentos.get(clave);
-  if (a && a.hasta > Date.now() && a.n >= 10) throw new HttpException('Demasiados intentos. Espera unos minutos.', 429);
-}
-function anotarFallo(clave: string) {
-  const a = intentos.get(clave);
-  if (!a || a.hasta < Date.now()) intentos.set(clave, { n: 1, hasta: Date.now() + 15 * 60_000 });
-  else a.n++;
+  @IsOptional() @IsString() @MinLength(LARGO_MINIMO, { message: `La contraseña debe tener entre ${LARGO_MINIMO} y ${LARGO_MAXIMO} caracteres` }) @MaxLength(LARGO_MAXIMO) contrasenaNueva?: string;
 }
 
 export const CAMPOS_USUARIO = 'id, email, nombre_completo, dni, rol, activo, creado_en';
@@ -54,7 +43,7 @@ export class AccesoController {
   @Post('acceso/registro')
   async registro(@Body() dto: RegistroDto) {
     const email = dto.email.trim().toLowerCase();
-    const hash = await bcrypt.hash(dto.contrasena, 11);
+    const hash = await cifrarContrasena(dto.contrasena);
     const usuario = await this.bd.transaccion(null, async (c) => {
       const existe = await c.query('select 1 from usuarios where lower(email) = $1', [email]);
       if (existe.rowCount) throw new ConflictException('Ese email ya está registrado');
@@ -83,13 +72,21 @@ export class AccesoController {
   @Post('acceso/entrar')
   async entrar(@Body() dto: EntrarDto, @Req() peticion: any) {
     const email = dto.email.trim().toLowerCase();
-    const clave = `${peticion.ip}|${email}`;
-    comprobarIntentos(clave);
+    const ip = String(peticion.ip);
+    await comprobarBloqueo(this.bd, email, ip);
     const u = await this.bd.una('select id, hash_contrasena, activo, version_token from usuarios where lower(email) = $1', [email]);
-    const correcta = u && (await bcrypt.compare(dto.contrasena, u.hash_contrasena));
-    if (!correcta) { anotarFallo(clave); throw new UnauthorizedException('Email o contraseña incorrectos'); }
+    let correcta = false;
+    if (u) {
+      const r = await comprobarContrasena(u.hash_contrasena, dto.contrasena);
+      correcta = r.correcta;
+      // Hash antiguo (bcrypt) o con parámetros viejos: se renueva con Argon2id sin que el usuario note nada
+      if (r.renovar) await this.bd.consulta('update usuarios set hash_contrasena = $2 where id = $1', [u.id, await cifrarContrasena(dto.contrasena)]);
+    } else {
+      await gastarTiempo(dto.contrasena); // mismo coste que con cuenta real: no se distingue si el email existe
+    }
+    if (!correcta) { await anotarFallo(this.bd, email, ip); throw new UnauthorizedException('Email o contraseña incorrectos'); }
     if (!u.activo) throw new UnauthorizedException('Tu usuario está desactivado. Habla con tu empresa.');
-    intentos.delete(clave);
+    await limpiarFallos(this.bd, email);
     return { token: await this.firmar(u) };
   }
 
@@ -105,10 +102,10 @@ export class AccesoController {
     let token: string | undefined;
     if (dto.contrasenaNueva) {
       const u = await this.bd.una('select hash_contrasena from usuarios where id = $1', [ua.id]);
-      if (!dto.contrasenaActual || !(await bcrypt.compare(dto.contrasenaActual, u.hash_contrasena))) {
+      if (!dto.contrasenaActual || !(await comprobarContrasena(u.hash_contrasena, dto.contrasenaActual)).correcta) {
         throw new BadRequestException('La contraseña actual no es correcta');
       }
-      const hash = await bcrypt.hash(dto.contrasenaNueva, 11);
+      const hash = await cifrarContrasena(dto.contrasenaNueva);
       // Cambiar la contraseña cierra las demás sesiones; devolvemos un token nuevo para esta
       const r = await this.bd.una('update usuarios set hash_contrasena = $2, version_token = version_token + 1 where id = $1 returning id, version_token', [ua.id, hash]);
       token = await this.firmar(r);

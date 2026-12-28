@@ -238,7 +238,7 @@ function pintarAcceso(modo = 'entrar') {
         <label>Tu nombre y apellidos<input name="nombreCompleto" required autocomplete="name"></label>
         <label>DNI/NIE<input name="dni"></label>` : ''}
       <label>Email<input type="email" name="email" required autocomplete="email"></label>
-      <label>Contraseña<input type="password" name="contrasena" required minlength="${modo === 'entrar' ? 1 : 8}" autocomplete="${modo === 'entrar' ? 'current-password' : 'new-password'}"></label>
+      <label>Contraseña<input type="password" name="contrasena" required minlength="${modo === 'entrar' ? 1 : 12}" autocomplete="${modo === 'entrar' ? 'current-password' : 'new-password'}"></label>
       <p class="error"></p>
       <button class="boton principal completo">${modo === 'entrar' ? 'Entrar' : 'Crear cuenta'}</button>
     </form>
@@ -673,7 +673,7 @@ async function vistaMas() {
     <label>DNI/NIE<input name="dni" value="${escapar(E.usuario.dni || '')}"></label>
     <details><summary class="enlace">Cambiar contraseña</summary>
       <label>Contraseña actual<input type="password" name="contrasenaActual" autocomplete="current-password"></label>
-      <label>Nueva contraseña<input type="password" name="contrasenaNueva" minlength="8" autocomplete="new-password"></label>
+      <label>Nueva contraseña<input type="password" name="contrasenaNueva" minlength="12" maxlength="128" autocomplete="new-password"></label>
     </details>
     <button class="boton principal margen-arriba">Guardar</button>
   </form>
@@ -750,7 +750,7 @@ async function pintarEquipo() {
     abrirDialogo(`<h2>${escapar(m.nombre_completo)}</h2>
       <label>Rol<select name="rol"><option value="empleado" ${m.rol === 'empleado' ? 'selected' : ''}>Empleado</option><option value="admin" ${m.rol === 'admin' ? 'selected' : ''}>Administrador</option></select></label>
       <label>Estado<select name="activo"><option value="true" ${m.activo ? 'selected' : ''}>Activo</option><option value="false" ${!m.activo ? 'selected' : ''}>Desactivado (baja)</option></select></label>
-      <label>Nueva contraseña (opcional)<input type="password" name="contrasena" minlength="8" autocomplete="new-password"></label>
+      <label>Nueva contraseña (opcional)<input type="password" name="contrasena" minlength="12" maxlength="128" autocomplete="new-password"></label>
       ${botonesDialogo()}`, async (_b, f) => {
       await api('/usuarios/' + m.id, { metodo: 'PATCH', cuerpo: { rol: f.get('rol'), activo: f.get('activo') === 'true', contrasena: f.get('contrasena') || undefined } });
       avisar('Guardado'); pintarEquipo();

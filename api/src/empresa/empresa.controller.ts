@@ -1,10 +1,10 @@
 import { BadRequestException, Body, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
-import bcrypt from 'bcryptjs';
 import { randomBytes } from 'node:crypto';
 import { IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Length, Max, MaxLength, Min, MinLength } from 'class-validator';
 import { Bd } from '../bd.service.js';
 import { SoloAdmin, type UsuarioSesion, UsuarioActual } from '../acceso/acceso.guard.js';
 import { CAMPOS_USUARIO } from '../acceso/acceso.controller.js';
+import { cifrarContrasena, LARGO_MAXIMO, LARGO_MINIMO } from '../acceso/contrasenas.js';
 
 class ActualizarEmpresaDto {
   @IsOptional() @IsString() @Length(2, 120) nombre?: string;
@@ -18,7 +18,7 @@ class ActualizarUsuarioDto {
   @IsOptional() @IsBoolean() activo?: boolean;
   @IsOptional() @IsString() @Length(2, 120) nombreCompleto?: string;
   @IsOptional() @IsString() @MaxLength(20) dni?: string;
-  @IsOptional() @IsString() @MinLength(8, { message: 'La contraseña debe tener al menos 8 caracteres' }) @MaxLength(100) contrasena?: string;
+  @IsOptional() @IsString() @MinLength(LARGO_MINIMO, { message: `La contraseña debe tener entre ${LARGO_MINIMO} y ${LARGO_MAXIMO} caracteres` }) @MaxLength(LARGO_MAXIMO) contrasena?: string;
 }
 
 class InvitacionDto {
@@ -54,7 +54,7 @@ export class EmpresaController {
     if (id === ua.id && (dto.rol === 'empleado' || dto.activo === false)) {
       throw new BadRequestException('No puedes quitarte el rol de administrador ni desactivarte a ti mismo');
     }
-    const hash = dto.contrasena ? await bcrypt.hash(dto.contrasena, 11) : null;
+    const hash = dto.contrasena ? await cifrarContrasena(dto.contrasena) : null;
     // Cambiar contraseña, rol o desactivar cierra sus sesiones abiertas
     const revocar = !!hash || dto.activo === false || (dto.rol && dto.rol !== destino.rol);
     return this.bd.una(

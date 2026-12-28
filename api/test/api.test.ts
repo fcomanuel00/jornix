@@ -3,7 +3,9 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { INestApplication } from '@nestjs/common';
+import bcrypt from 'bcryptjs';
 import { crearApp } from '../src/main.js';
+import { Bd } from '../src/bd.service.js';
 
 let app: INestApplication;
 let base = '';
@@ -32,7 +34,7 @@ before(async () => {
 after(async () => { await app.close(); });
 
 test('alta de empresa A con su administrador', async () => {
-  const r = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'crear', email: `admin.a.${unico}@prueba.es`, contrasena: 'secreto123', nombreCompleto: 'Ana Admin', dni: '1A', nombreEmpresa: 'Empresa A', cif: 'B1' } });
+  const r = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'crear', email: `admin.a.${unico}@prueba.es`, contrasena: 'secreto-largo-123', nombreCompleto: 'Ana Admin', dni: '1A', nombreEmpresa: 'Empresa A', cif: 'B1' } });
   assert.equal(r.estado, 201, JSON.stringify(r.datos));
   ctx.adminA = r.datos.token;
   const yo = await llamar('/yo', { token: ctx.adminA });
@@ -42,22 +44,22 @@ test('alta de empresa A con su administrador', async () => {
 });
 
 test('email duplicado, contraseña corta y campos no previstos se rechazan', async () => {
-  const duplicado = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'crear', email: `ADMIN.a.${unico}@prueba.es`, contrasena: 'secreto123', nombreCompleto: 'Xavi', nombreEmpresa: 'Otra' } });
+  const duplicado = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'crear', email: `ADMIN.a.${unico}@prueba.es`, contrasena: 'secreto-largo-123', nombreCompleto: 'Xavi', nombreEmpresa: 'Otra' } });
   assert.equal(duplicado.estado, 409);
   const corta = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'crear', email: `x.${unico}@prueba.es`, contrasena: '123', nombreCompleto: 'Xavi', nombreEmpresa: 'Otra' } });
   assert.equal(corta.estado, 400);
-  const colado = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'crear', email: `y.${unico}@prueba.es`, contrasena: 'secreto123', nombreCompleto: 'Yago', nombreEmpresa: 'Otra', rol: 'admin' } });
+  const colado = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'crear', email: `y.${unico}@prueba.es`, contrasena: 'secreto-largo-123', nombreCompleto: 'Yago', nombreEmpresa: 'Otra', rol: 'admin' } });
   assert.equal(colado.estado, 400, 'campo rol no previsto');
 });
 
 test('invitación y alta de empleado', async () => {
   const inv = await llamar('/invitaciones', { metodo: 'POST', token: ctx.adminA, cuerpo: { rol: 'empleado' } });
   assert.equal(inv.estado, 201);
-  const r = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'unirse', codigo: inv.datos.codigo.toLowerCase(), email: `emp.a.${unico}@prueba.es`, contrasena: 'secreto123', nombreCompleto: 'Eva Empleada' } });
+  const r = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'unirse', codigo: inv.datos.codigo.toLowerCase(), email: `emp.a.${unico}@prueba.es`, contrasena: 'secreto-largo-123', nombreCompleto: 'Eva Empleada' } });
   assert.equal(r.estado, 201, JSON.stringify(r.datos));
   ctx.empA = r.datos.token;
   ctx.empAId = (await llamar('/yo', { token: ctx.empA })).datos.usuario.id;
-  const reusar = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'unirse', codigo: inv.datos.codigo, email: `otro.${unico}@prueba.es`, contrasena: 'secreto123', nombreCompleto: 'Otro' } });
+  const reusar = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'unirse', codigo: inv.datos.codigo, email: `otro.${unico}@prueba.es`, contrasena: 'secreto-largo-123', nombreCompleto: 'Otro' } });
   assert.equal(reusar.estado, 400, 'el código es de un solo uso');
 });
 
@@ -151,7 +153,7 @@ test('nóminas y documentos', async () => {
 });
 
 test('aislamiento entre empresas', async () => {
-  const r = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'crear', email: `admin.b.${unico}@prueba.es`, contrasena: 'secreto123', nombreCompleto: 'Bruno', nombreEmpresa: 'Empresa B' } });
+  const r = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'crear', email: `admin.b.${unico}@prueba.es`, contrasena: 'secreto-largo-123', nombreCompleto: 'Bruno', nombreEmpresa: 'Empresa B' } });
   const adminB = r.datos.token;
   const todo = 'desde=2020-01-01T00:00:00Z&hasta=2030-01-01T00:00:00Z';
   assert.equal((await llamar(`/jornadas?${todo}&usuario_id=todos`, { token: adminB })).datos.jornadas.length, 0);
@@ -169,13 +171,51 @@ test('desactivar a un empleado invalida su sesión', async () => {
   const r = await llamar(`/usuarios/${ctx.empAId}`, { metodo: 'PATCH', token: ctx.adminA, cuerpo: { activo: false } });
   assert.equal(r.estado, 200);
   assert.equal((await llamar('/yo', { token: ctx.empA })).estado, 401);
-  const entrar = await llamar('/acceso/entrar', { metodo: 'POST', cuerpo: { email: `emp.a.${unico}@prueba.es`, contrasena: 'secreto123' } });
+  const entrar = await llamar('/acceso/entrar', { metodo: 'POST', cuerpo: { email: `emp.a.${unico}@prueba.es`, contrasena: 'secreto-largo-123' } });
   assert.equal(entrar.estado, 401);
 });
 
 test('entrar con contraseña errónea', async () => {
   assert.equal((await llamar('/acceso/entrar', { metodo: 'POST', cuerpo: { email: `admin.a.${unico}@prueba.es`, contrasena: 'mala' } })).estado, 401);
-  assert.equal((await llamar('/acceso/entrar', { metodo: 'POST', cuerpo: { email: `Admin.A.${unico}@prueba.es`, contrasena: 'secreto123' } })).estado, 200);
+  assert.equal((await llamar('/acceso/entrar', { metodo: 'POST', cuerpo: { email: `Admin.A.${unico}@prueba.es`, contrasena: 'secreto-largo-123' } })).estado, 200);
+});
+
+test('la contraseña se guarda con Argon2id y exige entre 12 y 128 caracteres', async () => {
+  const bd = app.get(Bd);
+  const u = await bd.una('select hash_contrasena from usuarios where email = $1', [`admin.a.${unico}@prueba.es`]);
+  assert.ok(u.hash_contrasena.startsWith('$argon2id$'));
+  const once = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'crear', email: `c.${unico}@prueba.es`, contrasena: '12345678901', nombreCompleto: 'Corta', nombreEmpresa: 'X1' } });
+  assert.equal(once.estado, 400);
+  const larga = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'crear', email: `l.${unico}@prueba.es`, contrasena: 'a'.repeat(129), nombreCompleto: 'Larga', nombreEmpresa: 'X2' } });
+  assert.equal(larga.estado, 400);
+});
+
+test('un hash bcrypt antiguo sigue valiendo y se renueva a Argon2id al entrar', async () => {
+  const bd = app.get(Bd);
+  const email = `admin.a.${unico}@prueba.es`;
+  await bd.consulta('update usuarios set hash_contrasena = $2 where email = $1', [email, await bcrypt.hash('secreto-largo-123', 4)]);
+  assert.equal((await llamar('/acceso/entrar', { metodo: 'POST', cuerpo: { email, contrasena: 'secreto-largo-123' } })).estado, 200);
+  const u = await bd.una('select hash_contrasena from usuarios where email = $1', [email]);
+  assert.ok(u.hash_contrasena.startsWith('$argon2id$'));
+});
+
+test('5 fallos bloquean la cuenta 15 min, con el mismo mensaje exista o no el email', async () => {
+  const entrar = (email: string, contrasena: string) => llamar('/acceso/entrar', { metodo: 'POST', cuerpo: { email, contrasena } });
+  const real = `admin.b.${unico}@prueba.es`;
+  const falso = `no.existe.${unico}@prueba.es`;
+  const a = await entrar(real, 'mala-contrasena-1');
+  const b = await entrar(falso, 'mala-contrasena-1');
+  assert.equal(a.estado, 401); assert.equal(b.estado, 401);
+  assert.equal(a.datos.message, b.datos.message);
+  for (let i = 0; i < 4; i++) { await entrar(real, 'mala-contrasena-1'); await entrar(falso, 'mala-contrasena-1'); }
+  // Ya bloqueados: ni con la contraseña buena entra
+  const bloqueado = await entrar(real, 'secreto-largo-123');
+  const bloqueadoFalso = await entrar(falso, 'secreto-largo-123');
+  assert.equal(bloqueado.estado, 429); assert.equal(bloqueadoFalso.estado, 429);
+  assert.equal(bloqueado.datos.message, bloqueadoFalso.datos.message);
+  // Pasados los 15 min se puede volver a entrar
+  await app.get(Bd).consulta(`update intentos_acceso set bloqueado_hasta = now() - interval '1 second' where clave = $1`, [`email:${real}`]);
+  assert.equal((await entrar(real, 'secreto-largo-123')).estado, 200);
 });
 
 test('salud responde sin sesión', async () => {

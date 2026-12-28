@@ -48,7 +48,7 @@ cd api
 DATABASE_URL=postgres://... JWT_SECRET=... NODE_ENV=test npm test
 ```
 
-14 pruebas de extremo a extremo contra PostgreSQL real: alta, invitaciones, permisos, fichaje completo, modo offline, auditoría, ausencias, nóminas/documentos **aislamiento entre empresas** y la regla de responder 404 (no 403) si un recurso no es tuyo. Se ejecutan en GitHub Actions en cada cambio de `api/`.
+17 pruebas de extremo a extremo contra PostgreSQL real: alta, invitaciones, permisos, fichaje completo, modo offline, auditoría, ausencias, nóminas/documentos **aislamiento entre empresas** y la regla de responder 404 (no 403) si un recurso no es tuyo. Se ejecutan en GitHub Actions en cada cambio de `api/`.
 
 ## APK Android
 
