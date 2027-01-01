@@ -26,7 +26,7 @@ export async function crearApp() {
   return app;
 }
 
-if (process.env.NODE_ENV !== 'test') {
+if (process.env.NODE_ENV !== 'test' && !process.env.VERCEL) {
   const app = await crearApp();
   const puerto = Number(process.env.PORT ?? 3000);
   await app.listen(puerto, '0.0.0.0');

@@ -1,0 +1,29 @@
+{
+  "name": "jornix-demo-vercel",
+  "private": true,
+  "type": "module",
+  "version": "1.0.0",
+  "description": "Demo de Jornix en Vercel (web estática + API como función)",
+  "scripts": {
+    "build": "node preparar.mjs"
+  },
+  "dependencies": {
+    "@nestjs/common": "^12.6.3",
+    "@nestjs/core": "^12.6.3",
+    "@nestjs/platform-express": "^12.6.3",
+    "argon2": "^0.45.3",
+    "bcryptjs": "^3.0.3",
+    "class-transformer": "^0.5.1",
+    "class-validator": "^0.15.1",
+    "helmet": "^9.0.0",
+    "nodemailer": "^11.4.1",
+    "otpauth": "^9.6.0",
+    "pg": "^8.23.1",
+    "qrcode": "^1.5.4",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2"
+  },
+  "engines": {
+    "node": "22.x"
+  }
+}
