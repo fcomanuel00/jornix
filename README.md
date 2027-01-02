@@ -139,7 +139,7 @@ GET|POST /documentos    GET /documentos/:id/archivo   DELETE /documentos/:id
 | Web/PWA | Interfaz, service worker, configuración | `app/www/` |
 | Android | Proyecto Capacitor | `app/android/` |
 | Despliegue | Docker compose de producción y copias | `deploy/` |
-| Documentación | Requisitos, reglas y mapa | `docs/`, `CLAUDE.md`, `.claude/mapa.md` |
+| Documentación | Requisitos, reglas y mapa | `docs/`, `AGENTS.md`, `docs/mapa.md` |
 
 ## Pendiente / siguientes pasos
 

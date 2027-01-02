@@ -4,7 +4,7 @@ Estado del desarrollo por pasos (seguridad nivel **alta**). Se marca al terminar
 
 | Paso | Contenido | Estado |
 |---|---|---|
-| 1 | Código y base de datos en español, `CLAUDE.md`, mapa, README por bloques | hecho |
+| 1 | Código y base de datos en español, `AGENTS.md`, mapa, README por bloques | hecho |
 | 2.1 | Contraseñas Argon2id (12–128) y bloqueo de 5 fallos en 15 min | hecho |
 | 2.2 | Sesiones en BD, cookies HttpOnly + CSRF, «Mis sesiones», cambio obligatorio de claves cortas | hecho |
 | 2.3 | Invitaciones por enlace de 72 h, recuperar contraseña (1 h), correo SMTP | hecho |
