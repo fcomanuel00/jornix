@@ -18,23 +18,23 @@ export interface NuevoAviso {
 export class Avisos {
   constructor(private readonly baseDatos: BaseDatos, private readonly correos: Correos) {}
 
-  async crear(a: NuevoAviso) {
-    await this.baseDatos.consulta('insert into avisos (usuario_id, tipo, titulo, texto, enlace) values ($1,$2,$3,$4,$5)', [a.usuarioId, a.tipo, a.titulo, a.texto ?? '', a.enlace ?? null]);
-    if (a.email) {
-      const u = await this.baseDatos.una('select email from usuarios where id = $1 and activo', [a.usuarioId]);
-      if (u) await this.correos.enviar({ para: u.email, asunto: a.titulo, texto: `${a.titulo}\n\nEntra en Jornix para verlo: ${urlWeb()}/\n` });
+  async crear(aviso: NuevoAviso) {
+    await this.baseDatos.consulta('insert into avisos (usuario_id, tipo, titulo, texto, enlace) values ($1,$2,$3,$4,$5)', [aviso.usuarioId, aviso.tipo, aviso.titulo, aviso.texto ?? '', aviso.enlace ?? null]);
+    if (aviso.email) {
+      const usuario = await this.baseDatos.una('select email from usuarios where id = $1 and activo', [aviso.usuarioId]);
+      if (usuario) await this.correos.enviar({ para: usuario.email, asunto: aviso.titulo, texto: `${aviso.titulo}\n\nEntra en Jornix para verlo: ${urlWeb()}/\n` });
     }
   }
 
   /** Avisa a los administradores de una empresa. */
-  async aAdmins(empresaId: string, a: Omit<NuevoAviso, 'usuarioId'>, excepto?: string) {
+  async aAdmins(empresaId: string, aviso: Omit<NuevoAviso, 'usuarioId'>, excepto?: string) {
     const admins = await this.baseDatos.consulta(`select id from usuarios where empresa_id = $1 and rol = 'admin' and activo and ($2::uuid is null or id <> $2)`, [empresaId, excepto ?? null]);
-    for (const u of admins) await this.crear({ ...a, usuarioId: u.id });
+    for (const usuario of admins) await this.crear({ ...aviso, usuarioId: usuario.id });
   }
 
   /** Avisa al superadmin (o superadmins) de la plataforma. */
-  async aSuperadmins(a: Omit<NuevoAviso, 'usuarioId'>) {
-    const s = await this.baseDatos.consulta(`select id from usuarios where rol = 'superadmin' and activo`);
-    for (const u of s) await this.crear({ ...a, usuarioId: u.id });
+  async aSuperadmins(aviso: Omit<NuevoAviso, 'usuarioId'>) {
+    const superadmins = await this.baseDatos.consulta(`select id from usuarios where rol = 'superadmin' and activo`);
+    for (const usuario of superadmins) await this.crear({ ...aviso, usuarioId: usuario.id });
   }
 }

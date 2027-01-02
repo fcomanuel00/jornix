@@ -16,10 +16,10 @@ export interface EventoActividad {
 export class Actividad {
   constructor(private readonly baseDatos: BaseDatos) {}
 
-  async registrar(e: EventoActividad) {
+  async registrar(evento: EventoActividad) {
     await this.baseDatos.consulta(
       'insert into actividad (tipo, empresa_id, usuario_id, suplantador_id, detalle, ip) values ($1,$2,$3,$4,$5,$6)',
-      [e.tipo, e.empresaId ?? null, e.usuarioId ?? null, e.suplantadorId ?? null, JSON.stringify(e.detalle ?? {}), e.ip ?? null]);
+      [evento.tipo, evento.empresaId ?? null, evento.usuarioId ?? null, evento.suplantadorId ?? null, JSON.stringify(evento.detalle ?? {}), evento.ip ?? null]);
   }
 
   /** Atajo para registrar desde una petición con sesión. */

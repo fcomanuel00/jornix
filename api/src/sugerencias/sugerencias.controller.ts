@@ -22,20 +22,20 @@ export class SugerenciasController {
 
   @Post()
   @SiempreEscribible()
-  async crear(@UsuarioActual() ua: UsuarioSesion, @Body() dto: SugerenciaDto) {
+  async crear(@UsuarioActual() sesionUsuario: UsuarioSesion, @Body() dto: SugerenciaDto) {
     // Antispam: 5 por hora y persona
-    const limite = [{ clave: `sugerencia:${ua.id}`, limite: MAX_POR_HORA }];
-    await comprobarBloqueo(this.baseDatos, limite.map((l) => l.clave));
+    const limite = [{ clave: `sugerencia:${sesionUsuario.id}`, limite: MAX_POR_HORA }];
+    await comprobarBloqueo(this.baseDatos, limite.map((limite) => limite.clave));
     await anotarFallo(this.baseDatos, limite, 60);
-    const s = await this.baseDatos.una(
+    const sugerencia = await this.baseDatos.una(
       `insert into sugerencias (empresa_id, usuario_id, tipo, titulo, descripcion, pantalla) values ($1,$2,$3,$4,$5,$6) returning id, tipo, titulo, estado, creado_en`,
-      [ua.empresaId, ua.id, dto.tipo, dto.titulo.trim(), dto.descripcion.trim(), dto.pantalla ?? null]);
-    await this.avisos.aSuperadmins({ tipo: 'sugerencia_nueva', titulo: `Sugerencia nueva: ${s.titulo}`, enlace: 'sugerencias', email: true });
-    return s;
+      [sesionUsuario.empresaId, sesionUsuario.id, dto.tipo, dto.titulo.trim(), dto.descripcion.trim(), dto.pantalla ?? null]);
+    await this.avisos.aSuperadmins({ tipo: 'sugerencia_nueva', titulo: `Sugerencia nueva: ${sugerencia.titulo}`, enlace: 'sugerencias', email: true });
+    return sugerencia;
   }
 
   @Get('mias')
-  mias(@UsuarioActual() ua: UsuarioSesion) {
-    return this.baseDatos.consulta('select id, tipo, titulo, descripcion, estado, respuesta, creado_en, actualizado_en from sugerencias where usuario_id = $1 order by creado_en desc limit 100', [ua.id]);
+  mias(@UsuarioActual() sesionUsuario: UsuarioSesion) {
+    return this.baseDatos.consulta('select id, tipo, titulo, descripcion, estado, respuesta, creado_en, actualizado_en from sugerencias where usuario_id = $1 order by creado_en desc limit 100', [sesionUsuario.id]);
   }
 }
