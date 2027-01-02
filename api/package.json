@@ -7,7 +7,9 @@
     "start": "node dist/src/main.js",
     "dev": "tsc -p tsconfig.json && node --env-file-if-exists=.env dist/src/main.js",
     "test": "npm run build && node --test dist/test/*.test.js",
-    "superadmin": "node dist/src/cli.js"
+    "superadmin": "node dist/src/cli.js",
+    "lint": "eslint src test",
+    "lint:web": "cd .. && node api/node_modules/eslint/bin/eslint.js app/www demo-vercel"
   },
   "author": "",
   "license": "ISC",
@@ -36,8 +38,10 @@
     "@types/pg": "^8.23.1",
     "@types/qrcode": "^1.5.6",
     "@types/supertest": "^7.2.1",
+    "eslint": "^9.39.5",
     "supertest": "^7.3.2",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.79.0"
   },
   "private": true,
   "type": "module"

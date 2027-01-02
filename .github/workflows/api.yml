@@ -3,9 +3,9 @@ name: API (tests)
 on:
   push:
     branches: [main]
-    paths: ['api/**', '.github/workflows/api.yml']
+    paths: ['api/**', 'app/www/**', 'demo-vercel/**', 'eslint.config.mjs', '.github/workflows/api.yml']
   pull_request:
-    paths: ['api/**']
+    paths: ['api/**', 'app/www/**', 'demo-vercel/**', 'eslint.config.mjs']
   workflow_dispatch:
 
 jobs:
@@ -36,4 +36,6 @@ jobs:
           cache: npm
           cache-dependency-path: api/package-lock.json
       - run: npm ci
+      - run: npm run lint
+      - run: npm run lint:web
       - run: npm test
