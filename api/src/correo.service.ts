@@ -26,18 +26,18 @@ export class Correos {
       })
     : undefined;
 
-  async enviar(c: Correo) {
-    if (process.env.NODE_ENV === 'test') { this.bandeja.push(c); return; }
+  async enviar(correo: Correo) {
+    if (process.env.NODE_ENV === 'test') { this.bandeja.push(correo); return; }
     if (!this.transporte) {
-      this.log.warn(`SMTP sin configurar: no se envía "${c.asunto}" a ${c.para}`);
-      if (process.env.NODE_ENV !== 'production') this.log.warn(c.texto);
+      this.log.warn(`SMTP sin configurar: no se envía "${correo.asunto}" a ${correo.para}`);
+      if (process.env.NODE_ENV !== 'production') this.log.warn(correo.texto);
       return;
     }
     try {
-      await this.transporte.sendMail({ from: process.env.SMTP_DESDE ?? 'Jornix <no-responder@localhost>', to: c.para, subject: c.asunto, text: c.texto });
-    } catch (e) {
+      await this.transporte.sendMail({ from: process.env.SMTP_DESDE ?? 'Jornix <no-responder@localhost>', to: correo.para, subject: correo.asunto, text: correo.texto });
+    } catch (error) {
       // Un fallo de correo no debe revelar nada al usuario ni tumbar la petición
-      this.log.error(`No se pudo enviar "${c.asunto}": ${(e as Error).message}`);
+      this.log.error(`No se pudo enviar "${correo.asunto}": ${(error as Error).message}`);
     }
   }
 }

@@ -15,7 +15,7 @@ export async function crearApp() {
   app.set('trust proxy', 1);
   app.setGlobalPrefix('api');
   app.use(helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: { policy: 'cross-origin' } }));
-  const origenes = (process.env.CORS_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  const origenes = (process.env.CORS_ORIGINS ?? '').split(',').map((origen) => origen.trim()).filter(Boolean);
   app.enableCors({ origin: origenes.length ? origenes : true, exposedHeaders: ['Content-Disposition'] });
   // Campos no previstos (rol, empresa_id…) dan error
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));

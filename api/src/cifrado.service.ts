@@ -15,7 +15,7 @@ export class Cifrado {
 
   constructor() {
     const crudo = process.env.CLAVES_CIFRADO ?? '';
-    for (const trozo of crudo.split(',').map((s) => s.trim()).filter(Boolean)) {
+    for (const trozo of crudo.split(',').map((texto) => texto.trim()).filter(Boolean)) {
       const [id, b64] = trozo.split(':');
       const clave = Buffer.from(b64 ?? '', 'base64');
       if (!id || clave.length !== 32) throw new Error('CLAVES_CIFRADO: cada clave debe ser "id:base64" de 32 bytes');
@@ -30,19 +30,19 @@ export class Cifrado {
   }
 
   cifrar(datos: Buffer | string): string {
-    const iv = randomBytes(12);
-    const c = createCipheriv('aes-256-gcm', this.claves.get(this.actual)!, iv);
-    const cifrado = Buffer.concat([c.update(datos), c.final()]);
-    return ['v1', this.actual, iv.toString('base64url'), c.getAuthTag().toString('base64url'), cifrado.toString('base64url')].join('.');
+    const vectorInicial = randomBytes(12);
+    const cifrador = createCipheriv('aes-256-gcm', this.claves.get(this.actual)!, vectorInicial);
+    const cifrado = Buffer.concat([cifrador.update(datos), cifrador.final()]);
+    return ['v1', this.actual, vectorInicial.toString('base64url'), cifrador.getAuthTag().toString('base64url'), cifrado.toString('base64url')].join('.');
   }
 
   descifrar(texto: string): Buffer {
-    const [v, id, iv, etiqueta, datos] = texto.split('.');
+    const [version, id, vectorInicial, etiqueta, datos] = texto.split('.');
     const clave = this.claves.get(id ?? '');
-    if (v !== 'v1' || !clave) throw new Error('Dato cifrado con una clave desconocida');
-    const d = createDecipheriv('aes-256-gcm', clave, Buffer.from(iv, 'base64url'));
-    d.setAuthTag(Buffer.from(etiqueta, 'base64url'));
-    return Buffer.concat([d.update(Buffer.from(datos, 'base64url')), d.final()]);
+    if (version !== 'v1' || !clave) throw new Error('Dato cifrado con una clave desconocida');
+    const descifrador = createDecipheriv('aes-256-gcm', clave, Buffer.from(vectorInicial, 'base64url'));
+    descifrador.setAuthTag(Buffer.from(etiqueta, 'base64url'));
+    return Buffer.concat([descifrador.update(Buffer.from(datos, 'base64url')), descifrador.final()]);
   }
 
   descifrarTexto(texto: string) {

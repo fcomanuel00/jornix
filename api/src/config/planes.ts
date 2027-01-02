@@ -42,8 +42,8 @@ export const planValido = (clave: string) => Object.prototype.hasOwnProperty.cal
 export const limiteUsuarios = (clave: string) => PLANES[clave]?.limites.usuarios ?? PLANES[PLAN_POR_DEFECTO].limites.usuarios;
 
 /** ¿La empresa está en solo lectura? (impago, o prueba terminada sin contratar un plan) */
-export function enSoloLectura(e: { estado: string; solo_lectura: boolean; prueba_hasta: string | Date | null }) {
-  if (e.solo_lectura) return true;
-  if (e.estado === 'prueba' && e.prueba_hasta) return String(e.prueba_hasta).slice(0, 10) < new Date().toISOString().slice(0, 10);
+export function enSoloLectura(empresa: { estado: string; solo_lectura: boolean; prueba_hasta: string | Date | null }) {
+  if (empresa.solo_lectura) return true;
+  if (empresa.estado === 'prueba' && empresa.prueba_hasta) return String(empresa.prueba_hasta).slice(0, 10) < new Date().toISOString().slice(0, 10);
   return false;
 }
