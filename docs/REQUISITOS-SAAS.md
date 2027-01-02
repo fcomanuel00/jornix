@@ -1,11 +1,9 @@
-<!-- Copia de C:\Proyectos\REQUISITOS-SAAS.md tomada el 13/12/2026, sin el anexo de pendientes por proyecto. Si el original o la copia docs/REQUISITOS-SAAS.md del repo están a mano, mandan ellos. -->
-
 # Requisitos comunes de todos mis proyectos (Framarketing)
 
 > Documento maestro **único**: el original vive en `C:\Proyectos\REQUISITOS-SAAS.md` y **solo se edita ahí**.
-> Cada proyecto lleva una **copia automática** en `docs/REQUISITOS-SAAS.md` y su `CLAUDE.md` la carga con la línea `@docs/REQUISITOS-SAAS.md`. Así Claude la tiene **desde el primer mensaje de cada sesión**, tanto en mi PC como en la nube (donde no se ve mi disco `C:`), sin que yo tenga que adjuntarla ni recordarla.
+> Cada proyecto lleva una **copia automática** en `docs/REQUISITOS-SAAS.md` y su `AGENTS.md` la carga con la línea `@docs/REQUISITOS-SAAS.md`. Así Claude la tiene **desde el primer mensaje de cada sesión**, tanto en mi PC como en la nube (donde no se ve mi disco `C:`), sin que yo tenga que adjuntarla ni recordarla.
 > La copia **nunca se edita a mano**: la genera el script de sincronización (ver «Cómo se reparte este documento») cada vez que cambia el original.
-> Todo lo que aparece aquí es **obligatorio** salvo que el proyecto diga expresamente lo contrario en su `CLAUDE.md`.
+> Todo lo que aparece aquí es **obligatorio** salvo que el proyecto diga expresamente lo contrario en su `AGENTS.md`.
 > Hay **dos tipos de proyecto** (ver «Tipos de proyecto» justo debajo): **SaaS** y **web corporativa**. Cada uno aplica solo sus apartados.
 > **Este documento SOLO AÑADE, nunca quita.** Si un proyecto ya tiene funciones, pantallas o mejoras que no salen aquí, **se quedan tal cual**: no se borran, no se simplifican ni se «igualan a la baja».
 > Si algo del núcleo ya existe con otro nombre o en otro sitio, se **completa** lo que le falte para cumplir el estándar, sin quitar nada de lo que ya hace y sin perder datos. Si para cumplir el estándar habría que cambiar o quitar algo existente, **se pregunta antes**.
@@ -14,7 +12,7 @@
 
 ## Tipos de proyecto: qué apartados aplica cada uno
 
-Al empezar, Claude me pregunta el tipo (si no está en el `CLAUDE.md`) y aplica **solo lo que le toca**. Así una web sencilla no se llena de paneles que no necesita.
+Al empezar, Claude me pregunta el tipo (si no está en el `AGENTS.md`) y aplica **solo lo que le toca**. Así una web sencilla no se llena de paneles que no necesita.
 
 | Apartado | SaaS | Web corporativa |
 |---|---|---|
@@ -23,7 +21,7 @@ Al empezar, Claude me pregunta el tipo (si no está en el `CLAUDE.md`) y aplica 
 | 2. Frontend y producto | ✅ completo | ✅ solo 2.1 |
 | 3. SEO, medición y formularios | ✅ (solo parte pública) | ✅ **completo: es lo principal** |
 | 4. Infraestructura | ✅ completo | ✅ lo que aplique (puede ir en Plesk sin Docker) |
-| 5. Documentación | ✅ completo | ✅ solo README y CLAUDE.md |
+| 5. Documentación | ✅ completo | ✅ solo README y AGENTS.md |
 | 6. Checklist final | 6.1 + 6.2 | solo 6.1 |
 
 **SaaS**: plataforma con login, clientes que pagan una suscripción y paneles (superadmin, cliente, usuarios). Lleva todo.
@@ -41,31 +39,35 @@ Al empezar, Claude me pregunta el tipo (si no está en el `CLAUDE.md`) y aplica 
 
 ## Cómo se reparte este documento (para que ningún proyecto se quede sin él)
 
-> **Por qué**: una sesión de Claude en la nube clona el repo de GitHub y **no ve `C:\Proyectos`**. Si el `CLAUDE.md` solo nombra la ruta de mi PC, Claude no puede leer el documento y se salta el estándar (pasó en Optalia: Clientes sin «crear» ni selección múltiple, aunque la 1.8 ya lo pedía).
+> **Por qué**: una sesión de Claude en la nube clona el repo de GitHub y **no ve `C:\Proyectos`**. Si el archivo de instrucciones del proyecto solo nombra la ruta de mi PC, Claude no puede leer el documento y se salta el estándar (pasó en Optalia: Clientes sin «crear» ni selección múltiple, aunque la 1.8 ya lo pedía).
 
 1. **Original**: `C:\Proyectos\REQUISITOS-SAAS.md`. Es el único que se edita.
 2. **Copia en cada repo**: `docs/REQUISITOS-SAAS.md`, con una primera línea que avisa: «Copia automática. No editar aquí: el original está en `C:\Proyectos\REQUISITOS-SAAS.md`».
-3. **Carga automática**: el `CLAUDE.md` de cada proyecto incluye la línea `@docs/REQUISITOS-SAAS.md`. Claude Code mete ese archivo en su contexto al empezar cada sesión.
+3. **Carga automática**: el `AGENTS.md` de cada proyecto incluye la línea `@docs/REQUISITOS-SAAS.md`. Claude Code abre solo ese archivo al empezar cada sesión y, con esa línea, carga también los requisitos. Sin él, el documento sigue en `docs/`, pero nadie lo abre.
+   - **Por qué `AGENTS.md` y no `CLAUDE.md`**: es un nombre neutro, que usan varias herramientas de IA, y así no queda rastro de Claude en GitHub. Claude Code lo lee **solo si el proyecto no tiene `CLAUDE.md` ni `CLAUDE.local.md`**, y entiende igual la línea `@docs/REQUISITOS-SAAS.md`. Necesita Claude Code 2.1.277 o posterior.
+   - **Prohibido crear `CLAUDE.md` o `CLAUDE.local.md` en un repo**: si aparece uno, Claude Code deja de leer `AGENTS.md` y se pierde el estándar sin avisar.
+   - **Nada de carpeta `.claude/` en el repo**: el mapa de módulos va en `docs/mapa.md`. Si un proyecto necesita algo que solo funciona dentro de `.claude/` (ajustes o skills de Claude Code), se me pregunta antes.
 4. **Script de sincronización**: `C:\Proyectos\sincronizar-requisitos.ps1`. Copia el original a `docs/` de cada proyecto de la lista, hace commit («Actualiza los requisitos comunes») a nombre de `fcomanuel00` y lo sube a GitHub. Si un repo tiene cambios sin subir en ese archivo, no lo pisa y avisa.
-   - Proyectos de la lista: Optalia (`licitaciones`), Togalia (`togalia`), Mesira (`mesaria-bares`), Rutinova (`rutinova`) y cada proyecto nuevo que se cree.
+   - Proyectos de la lista: Optalia (`licitaciones`), Togalia (`togalia`), Mesira (`mesaria-bares`), Rutinova (`rutinova`), Juvemail (`juvemail`), `marketplace-desguace` y cada proyecto nuevo que se cree.
 5. **Cuándo se ejecuta**: **siempre que Claude cambie el original**, en ese mismo momento, si tiene acceso a mi PC. Si no lo tiene, me lo recuerda con el comando exacto.
-6. **Proyectos locales nuevos**: mi `CLAUDE.md` personal del PC (`%USERPROFILE%\.claude\CLAUDE.md`) dice: «si el proyecto no tiene `docs/REQUISITOS-SAAS.md`, lee `C:\Proyectos\REQUISITOS-SAAS.md` antes de empezar». No lo carga con `@`, para no cargarlo dos veces en los proyectos que ya llevan la copia.
+6. **Proyectos locales nuevos**: mi `CLAUDE.md` personal del PC (`%USERPROFILE%\.claude\CLAUDE.md`) dice: «si el proyecto no tiene `docs/REQUISITOS-SAAS.md`, lee `C:\Proyectos\REQUISITOS-SAAS.md` antes de empezar». No lo carga con `@`, para no cargarlo dos veces en los proyectos que ya llevan la copia. Ese sí se llama `CLAUDE.md` porque vive solo en mi PC, nunca en GitHub.
 
 **Registro del cambio y cómo quitarlo si consume demasiado**
 
 | Fecha | Cambio | Coste |
 |---|---|---|
 | 12/12/2026 | Copia en `docs/` + línea `@docs/REQUISITOS-SAAS.md` en el `CLAUDE.md` de Optalia, Togalia, Mesira y Rutinova, y script `sincronizar-requisitos.ps1` | El documento ocupa unos **58 KB ≈ 15.000 tokens**, que se cargan **en cada sesión** de esos proyectos |
+| 2/1/2027 | En todos los repos, `CLAUDE.md` pasa a llamarse `AGENTS.md` y `.claude/mapa.md` pasa a `docs/mapa.md`, para que no quede rastro de Claude en GitHub | Ninguno: se carga lo mismo |
 
 Si se come demasiados tokens, hay dos salidas (Claude lo hace en un momento):
-- **Quitar la carga automática** (vuelve a costar 0): en el `CLAUDE.md` de cada proyecto, cambiar la línea `@docs/REQUISITOS-SAAS.md` por el texto «Lee `docs/REQUISITOS-SAAS.md` antes de crear o cambiar pantallas, tablas o funciones». La copia se queda en `docs/` y el script sigue funcionando; Claude solo la abre cuando la necesita (en la nube también, porque está dentro del repo).
+- **Quitar la carga automática** (vuelve a costar 0): en el `AGENTS.md` de cada proyecto, cambiar la línea `@docs/REQUISITOS-SAAS.md` por el texto «Lee `docs/REQUISITOS-SAAS.md` antes de crear o cambiar pantallas, tablas o funciones». La copia se queda en `docs/` y el script sigue funcionando; Claude solo la abre cuando la necesita (en la nube también, porque está dentro del repo).
 - **Término medio**: que el script copie a cada proyecto solo el estándar y **su propio apartado del anexo**, sin los de los demás proyectos. Baja bastante el tamaño.
 
 ---
 
 ## Cómo aplicar este documento a un proyecto
 
-1. Añadir el proyecto a la lista del script de sincronización y poner en su `CLAUDE.md` la línea `@docs/REQUISITOS-SAAS.md` y su ficha: «Tipo: SaaS o WEB CORPORATIVA» y, si es SaaS, «Nivel de seguridad: ALTA o MEDIA · Soporte con permiso: SÍ o NO» (lo que yo diga).
+1. Añadir el proyecto a la lista del script de sincronización y poner en su `AGENTS.md` la línea `@docs/REQUISITOS-SAAS.md` y su ficha: «Tipo: SaaS o WEB CORPORATIVA» y, si es SaaS, «Nivel de seguridad: ALTA o MEDIA · Soporte con permiso: SÍ o NO» (lo que yo diga).
 2. **Auditoría** punto por punto de los apartados de su tipo (tabla de arriba), con una tabla `Punto | Estado (hecho / a medias / falta) | Qué harás`. Mirar también el **anexo final**, por si el proyecto tiene pendientes ya detectados.
 3. **No programar hasta que yo confirme la tabla.**
 4. Completar lo que falte **de uno en uno**, esperando mi confirmación entre puntos.
@@ -77,6 +79,12 @@ Si se come demasiados tokens, hay dos salidas (Claude lo hace en un momento):
 
 - **Idioma**: todo en español: comentarios, mensajes de commit, textos de la app, documentación.
 - **Nombres en el código en español** (clases, funciones, variables, tablas, campos, rutas, eventos). En inglés solo lo que impone el lenguaje o el framework (`@Controller`, `findMany`, `useState`, `*.service.ts`…). Sin tildes ni ñ en identificadores (`anio`, `peticion`).
+- **PROHIBIDAS las variables de una letra o sin significado.** Cada variable, constante, parámetro y función lleva **una palabra en español que diga qué guarda o qué hace**:
+  - ✅ `const fecha`, `let cabeceras`, `const mensaje`, `const llegada`, `for (const cliente of clientes)`, `usuarios.map((usuario) => …)`, `indice` en un bucle.
+  - ❌ `let d`, `const h`, `m.headers`, `(u) => …`, `for (let i…)`, `x`, `tmp`, `aux`, `data`, `res2`, abreviaturas como `usr` o `cnt`.
+  - Sin excepciones, tampoco en bucles, funciones flecha o código «rápido». Ejemplo: `let coche`, nunca `let c`.
+  - En el código que Claude toque, renombra también las letras sueltas que ya hubiera en esas funciones.
+  - En JS/TS, la regla de ESLint `id-length` (`{ min: 3, exceptions: ["id"] }`) impide que se cuele. En PHP, lo revisa Claude antes de cada commit.
 - **Paso a paso**: avanzar un paso cada vez y esperar mi confirmación antes del siguiente.
 - **Cada comando explicado parte por parte**, en una tabla `Parte | Qué hace`.
 - Trabajo en **Windows con PowerShell** en `C:\Proyectos`. Los comandos de local, en PowerShell; los del VPS, en bash.
@@ -89,11 +97,19 @@ Si se come demasiados tokens, hay dos salidas (Claude lo hace en un momento):
   - Un proyecto nuevo se sube a GitHub desde el principio: nada vive solo en el VPS o solo en el PC. Claude crea el repo **privado** con `gh` (instalado en mi PC con sesión iniciada): `gh repo create fcomanuel00/<nombre> --private`.
   - Si una carpeta local tiene cambios sin subir o choca con otra, no se toca: me lo dice.
   - **Excepción**: `proyecto-ciclo` es privado mío. No se sincroniza, ni se clona, ni se toca, ni en local ni en GitHub.
-- **Git**: commits solo a nombre de `fcomanuel00`. Nada de `Co-Authored-By`, `Claude-Session` ni menciones a Claude en commits o PR. Mensajes en español.
+- **Git**: commits solo a nombre de `fcomanuel00`. Mensajes en español.
+- **NI RASTRO de Claude, Claudia, Anthropic ni de ninguna IA en GitHub.** Nada de eso en:
+  - commits (ni `Co-Authored-By`, ni `Claude-Session`, ni menciones en el mensaje);
+  - pull requests (título, descripción, «Generated with…», emojis de robot);
+  - **nombres de rama**: nada de `claude/…`, `claudia/…` ni parecidos;
+  - etiquetas, comentarios de GitHub, issues ni releases;
+  - **nombres de archivo y carpeta**: nada de `CLAUDE.md`, `CLAUDE.local.md` ni carpeta `.claude/`. Las instrucciones del proyecto van en `AGENTS.md` y el mapa en `docs/mapa.md`.
+- **Nombres de rama en español** que digan qué se hace: `arreglo/hora-correos`, `mejora/tabla-clientes`, `nuevo/sugerencias`. Si la herramienta crea una rama con otro nombre, se renombra **antes de subirla** (`git branch -m arreglo/hora-correos`), y si ya está subida, se renombra en GitHub (el PR abierto la sigue solo).
+- Antes de cada `push`, Claude revisa que ni la rama, ni los commits, ni el PR lleven ninguna de esas palabras.
 - **Al empezar un proyecto**, pedirme los datos de la sección 3.1 (negocio, keywords, Analytics, Píxel, webhook…). Si aún no los tengo, dejarlo preparado con variables vacías y apuntarlo como pendiente.
 - **Antes de dar por terminado un proyecto**, repasar la checklist de la sección 6 y **recordarme lo que falte**, sobre todo lo de la sección 3. No decir «terminado» con algo de esa sección sin hacer.
-- **Al empezar un proyecto**, preguntarme el **tipo (SaaS o web corporativa)** si no está en el `CLAUDE.md`. Si es SaaS, también el **nivel de seguridad (alta o media)**, y construir primero el núcleo de la sección 1.
-- Antes de explorar un proyecto grande, leer `.claude/mapa.md` (mapa de módulos) y mantenerlo al día al crear, mover o borrar módulos.
+- **Al empezar un proyecto**, preguntarme el **tipo (SaaS o web corporativa)** si no está en el `AGENTS.md`. Si es SaaS, también el **nivel de seguridad (alta o media)**, y construir primero el núcleo de la sección 1.
+- Antes de explorar un proyecto grande, leer `docs/mapa.md` (mapa de módulos) y mantenerlo al día al crear, mover o borrar módulos.
 
 ---
 
@@ -127,8 +143,9 @@ Si se come demasiados tokens, hay dos salidas (Claude lo hace en un momento):
 3. **Cobros**: todos los cobros de la plataforma (sección 1.4).
 4. **Sugerencias**: bandeja (sección 1.7).
 5. **Comunicados**: mensajes a todos los clientes o a uno (novedades, mantenimiento).
-6. **Actividad**: registro de todo lo importante de la plataforma.
-7. **Salud**: estado del sistema (sección 1.9).
+6. **Mensajes**: el soporte con los usuarios de los clientes (sección 1.6). Cada usuario tiene su conversación con el superadmin, y el superadmin puede escribir primero a uno o a varios usuarios de un cliente (también con un botón «Enviar mensaje» en la ficha del cliente).
+7. **Actividad**: registro de todo lo importante de la plataforma.
+8. **Salud**: estado del sistema (sección 1.9).
 
 > El menú «Clientes» puede mostrar el nombre del negocio («Despachos», «Restaurantes», «Gimnasios»), pero va en el mismo sitio y funciona igual.
 
@@ -138,7 +155,7 @@ Si se come demasiados tokens, hay dos salidas (Claude lo hace en un momento):
 1. **Inicio** (resumen del negocio)
 2. *[Módulos propios del SaaS]*
 3. **Equipo**: personal, roles, invitar, baja, reactivar, entrar como uno de ellos.
-4. **Mensajes**
+4. **Mensajes**: con el equipo (de dos y de grupo) y con el soporte de la plataforma (sección 1.6).
 5. **Suscripción**: plan, cuotas por pagar y pagadas, botón «Pagar», recibos, cambiar de plan.
 6. **Ajustes**: datos de la empresa, **marca** (logo y colores), seguridad, permiso de soporte, **Integraciones (API y webhooks)** (sección 1.17), exportar datos y darse de baja.
 7. **Actividad**: lo que hace su equipo.
@@ -203,9 +220,20 @@ Si se come demasiados tokens, hay dos salidas (Claude lo hace en un momento):
 
 ### 1.6 Mensajes
 - **Mensajes internos** entre los usuarios de un mismo cliente (administrador ↔ personal ↔ cliente final, según el SaaS), con conversaciones, no leídos y adjuntos.
+  - Conversaciones **de dos** (si ya existe, se reutiliza) y **de grupo** (con nombre; cualquiera del grupo añade gente, solo quien lo creó quita a otros; se puede salir).
+  - Adjuntos con **arrastrar y soltar**, varios a la vez, guardados como el resto de archivos (cifrados en seguridad alta, antivirus, tipo real comprobado). Cuentan en el almacenamiento del cliente.
+- **Soporte con la plataforma**: cada usuario del cliente tiene **su propia conversación** con el superadmin (la ve solo él y el soporte; sus compañeros, no).
+  - En la lista de Mensajes del usuario sale **siempre la primera**, aunque aún no haya escrito.
+  - Lo que escribe el superadmin sale firmado como «Soporte de *nombre del SaaS*», no con su nombre.
+  - El superadmin ve todas en Plataforma › Mensajes (con el usuario y el cliente, buscador y filtro por cliente) y puede **escribir primero** a uno o a varios usuarios de un cliente; a cada uno, en la suya.
+  - Funciona **también en solo lectura** por impago: pueden necesitar ayuda justo para pagar.
+  - El superadmin **no ve** las conversaciones del equipo, y en «Entrar como» no se pueden leer los mensajes internos.
 - Aviso en la campana, y email si no se ha leído en X minutos.
+  - Concretamente: en la campana al momento (sin email) y, si sigue sin leer **15 minutos**, **un** email sin el contenido («Tienes mensajes sin leer»), que no se repite por los mismos mensajes y respeta las preferencias de avisos del usuario. Si ya tenía mensajes sin leer de esa conversación, no se le vuelve a llenar la campana.
 - **Comunicados** del superadmin: mensaje a todos los clientes, a un plan o a uno solo. Aparece en Avisos y por email.
 - Nunca se ven mensajes de otro cliente.
+- Textos de los mensajes **cifrados** en seguridad alta. Mientras la conversación está abierta, se consulta cada pocos segundos (no hace falta tiempo real).
+- También en la **API v1** (leer, escribir, nueva conversación y escribir a soporte) y con un **webhook** de mensaje nuevo (1.17).
 
 ### 1.7 Sugerencias de mejora
 - Botón **💡 «Sugerir una mejora»** en la cabecera, para todos los roles.
@@ -233,11 +261,17 @@ Si se come demasiados tokens, hay dos salidas (Claude lo hace en un momento):
 
 ### 1.10 Seguridad: dos niveles (lo decido yo según el SaaS)
 
-Cada SaaS indica su nivel en su `CLAUDE.md`: **alta** o **media**.
+Cada SaaS indica su nivel en su `AGENTS.md`: **alta** o **media**.
 
 **Media** (SaaS normales: gimnasios, hostelería, comercios…). Usuario y contraseña, **sin autenticador**.
 - Todo lo de la sección 1.3 (invitaciones por enlace, recuperar contraseña, bloqueo, cerrar sesiones).
 - Contraseñas con el hash del framework (bcrypt o Argon2), mínimo 8 caracteres.
+- **Sesiones a prueba de manipulación** (contra el «cookie tampering»: cambiar en la cookie el usuario o el rol para hacerse pasar por administrador):
+  - La cookie de sesión lleva **solo un código aleatorio** que se busca en la BD, o un **token firmado** con una clave que solo tiene el servidor. **Nunca** el id, el email o el rol del usuario, ni en claro ni codificado (hexadecimal o base64 no protegen nada).
+  - El **rol y el cliente se leen de la BD en cada petición**. Si van dentro de un token firmado, se comparan con la BD y, si no coinciden (le han cambiado el rol, lo han dado de baja), la sesión deja de valer.
+  - Cookie `HttpOnly`, `Secure` y `SameSite`. El token de sesión **nunca en `localStorage`**: ahí lo puede leer cualquier script de la página si hubiera un fallo XSS.
+  - La clave de firma es obligatoria en producción: si falta o tiene el valor de ejemplo, la app no arranca.
+  - Una prueba automática manda una cookie o un token cambiado a mano y comprueba que se rechaza.
 - CSRF, cabeceras de seguridad, SQL parametrizado, validación estricta.
 - Aislamiento entre clientes (1.11) con prueba automática.
 - Claves de terceros cifradas en la BD; archivos con tipo real comprobado, nombre aleatorio y tamaño máximo.
@@ -266,7 +300,7 @@ Cada SaaS indica su nivel en su `CLAUDE.md`: **alta** o **media**.
 - Queda en **Actividad** (quién, como quién, cuándo y qué hizo).
 - **No se avisa al cliente ni se le pide permiso** (ni en seguridad alta ni en media): solo yo veo el banner de que estoy dentro de su cuenta.
 - Nunca se puede cambiar contraseña, email, autenticador ni seguridad de la cuenta en la que se ha entrado.
-- **Excepción «soporte con permiso»** (solo si el `CLAUDE.md` del proyecto lo dice; hoy **solo Togalia**, por el secreto profesional): hace falta el **permiso del cliente** (interruptor en Ajustes, retirable al instante), **mi código del autenticador** en ese momento, dura **1 hora**, hay lista blanca de acciones y el cliente recibe **aviso en la app y por email**.
+- **Excepción «soporte con permiso»** (solo si el `AGENTS.md` del proyecto lo dice; hoy **solo Togalia**, por el secreto profesional): hace falta el **permiso del cliente** (interruptor en Ajustes, retirable al instante), **mi código del autenticador** en ese momento, dura **1 hora**, hay lista blanca de acciones y el cliente recibe **aviso en la app y por email**.
 
 ### 1.13 Actividad (auditoría)
 - Se registra: accesos, entrar como, cambios de plan y cobros, altas, bajas y borrados, cambios de permisos, exportaciones.
@@ -332,7 +366,16 @@ Cada SaaS indica su nivel en su `CLAUDE.md`: **alta** o **media**.
 
 ### 2.1 Todos los proyectos
 - **Mobile-first**, rápido, con estados de carga y error, y que funcione en móviles baratos y con mala cobertura.
-- Páginas **legales**: aviso legal, privacidad y cookies (datos del titular en configuración).
+- Páginas **legales OBLIGATORIAS en todas las webs**: **aviso legal**, **política de privacidad** y **política de cookies**, enlazadas en el pie de todas las páginas. **Ninguna web se publica sin las tres.** Los datos del titular van en la configuración.
+- **Titular según el grupo** de la web:
+
+  | Grupo | Titular | NIF |
+  |---|---|---|
+  | Grupo Romatel | **ROMATEL GLOBAL SL** | **B26573931** |
+  | Grupo Allcotex | **GRUPO ALLCOTEX CONFECCIÓN Y CONFORT SL** | **B19420660** |
+
+  Si no está claro de qué grupo es una web, Claude **me lo pregunta** antes de publicar las legales; no lo supone.
+- **PROHIBIDO publicar texto provisional**: nada entre corchetes («[pendiente]», «[teléfono]», «[dirección]»), ni «XXX», «Lorem ipsum», un teléfono o NIF inventado. **Mejor no poner nada.** Si un dato no se tiene, **no sale**: la plantilla omite la línea entera. Lo que falta se apunta en `docs/plan.md`, no en la web. Una prueba automática comprueba que las páginas públicas no contienen «pendiente» ni texto entre corchetes.
 - **WhatsApp y teléfono** siempre a mano, y llamadas a la acción claras.
 - **Modo claro y oscuro**:
   - La **cabecera (menú superior) y el menú lateral van SIEMPRE oscuros**, en los dos modos.
@@ -356,8 +399,8 @@ Cada SaaS indica su nivel en su `CLAUDE.md`: **alta** o **media**.
 > En una **web o landing estática** (HTML sin servidor), los IDs van en un pequeño archivo `/js/config.js` que **se genera al desplegar** a partir del `.env`, y el resto de scripts lo leen de ahí.
 
 ### 3.1 Datos que Claude me pide al empezar
-Nombre de la empresa · dominio · teléfono · WhatsApp · email · dirección completa · ciudad o zona · sector · redes sociales (Facebook, Instagram, LinkedIn…) · ficha de Google Business · **keywords** principales por página · ID de Google Analytics · ID del Píxel de Meta · URL del webhook de n8n · clave de reCAPTCHA (si la hay).
-Lo que no tenga aún se deja como variable vacía y se apunta como pendiente.
+**Grupo (Romatel o Allcotex) para el titular de las legales** · nombre de la empresa · dominio · teléfono · WhatsApp · email · dirección completa · ciudad o zona · sector · redes sociales (Facebook, Instagram, LinkedIn…) · ficha de Google Business · **keywords** principales por página · ID de Google Analytics · **ID del Píxel de Meta** (un píxel con el nombre del proyecto) · **código de verificación del dominio en Meta** (o hacerlo por DNS) · URL del webhook de n8n · clave de reCAPTCHA (si la hay).
+Lo que no tenga aún se deja como variable vacía (y no sale en la web) y se apunta como pendiente en `docs/plan.md`, **nunca en la web**. Antes de dar el proyecto por terminado, Claude me recuerda lo que siga vacío, sobre todo el **Píxel** y la **verificación del dominio en Meta**.
 
 ### 3.2 Etiquetas de cada página (en la plantilla común de la cabecera)
 - `<title>` **único** por página: «Keyword principal | Empresa» (50-60 caracteres).
@@ -375,21 +418,31 @@ Lo que no tenga aún se deja como variable vacía y se apunta como pendiente.
 - Tipo según el negocio: `LocalBusiness`, `Organization`, `SoftwareApplication` (SaaS), `Restaurant`, `LegalService`…
 - `name`, `url`, `telephone`, `email`, `address` completa, `sameAs` (redes reales), `openingHours` y `priceRange` si aplican.
 - En la landing de un SaaS: también los planes (`Offer`) y las preguntas frecuentes (`FAQPage`) si las hay.
+- **`FAQPage` en cualquier página que tenga preguntas frecuentes** (también en webs corporativas), con las mismas preguntas y respuestas que se ven en la página: Google puede mostrarlas desplegadas en el resultado y ocupas más espacio.
+- Además del tipo principal: `WebSite` en la home y `ItemList` en los listados de servicios, proyectos o productos. `LocalBusiness` siempre que el negocio trabaje en una zona o tenga dirección (es el que más ayuda en búsquedas «… en Sevilla» y en Maps).
 
 ### 3.5 Sitemap, robots y favicon
 - `/sitemap.xml` **generado solo** con todas las páginas públicas (`loc`, `lastmod`, `changefreq`, `priority`: 1.0 inicio, 0.8 principales, 0.6 secundarias, 0.5 productos). Fuera: paneles, `/admin`, subidas, pagos y webhooks.
 - `/robots.txt` dinámico: `Allow: /`, `Disallow` de paneles, subidas, pagos y webhooks, y al final `Sitemap: https://<dominio>/sitemap.xml`.
+- **Nunca** bloquear en `robots.txt` páginas públicas que deben posicionar (`/contacto`, servicios…). `Disallow` solo para lo que no debe salir en Google.
 - `favicon.ico` en la raíz (32×32 o 64×64) + icono para móvil (`apple-touch-icon`) y `manifest` si es PWA.
 
 ### 3.6 Contenido y estructura
 - **Un solo `<h1>`** por página con la keyword; `<h2>` para secciones y `<h3>` para subsecciones, sin saltar niveles.
 - **Imágenes**: `alt` descriptivo (nunca vacío ni «imagen»), nombre de archivo descriptivo (`fibra-optica-sevilla.webp`, no `IMG_001.jpg`), formato **WebP**, máx. 200 KB y `loading="lazy"` fuera de la primera pantalla.
 - **URLs limpias**: minúsculas, con guiones (`/fibra-optica`), sin extensiones (`.html`, `.php`) ni parámetros innecesarios.
+- **Cada `<h2>` aporta keyword o beneficio**: nada de encabezados que solo repiten la marca o una palabra suelta. Si es decorativo, no va en `<h2>`.
+- **Más páginas indexables = más búsquedas cubiertas**: una URL propia por servicio, por módulo o producto, por proyecto o caso de éxito y por comparativa o recurso útil (p. ej. «PrestaShop vs WooCommerce», auditoría gratuita). Todas en el sitemap y enlazadas entre sí.
+- **Texto suficiente**: la home y cada página de servicio con contenido real, no solo titulares (orientativo: 800+ palabras en la home, 400+ en cada servicio).
+- **Blog**: Claude lo propone si el proyecto vive del SEO (mejor con temas que la competencia no cubre), pero solo se monta si lo pido. Si se monta: `/blog` y `/blog/<slug>`, autor y fecha visibles, schema `Article` y entradas en el sitemap. Nada de publicar de golpe varios artículos genéricos seguidos: se nota hecho en serie.
 
 ### 3.7 Velocidad y móvil (Core Web Vitals)
 - CSS y JS minificados; scripts con `defer` o `async` (nada que bloquee la carga en la cabecera).
 - Fuentes con `font-display: swap`.
 - Diseño **mobile-first**: responsive en todos los tamaños, menú móvil que funciona, sin scroll horizontal.
+- **Stack ligero en webs corporativas**: HTML generado en el servidor (Express, Thymeleaf…) sin framework de interfaz si no hace falta. React/Next.js solo cuando haya mucha interactividad (paneles, áreas de cliente). Menos JavaScript = mejor nota en móvil.
+- Compresión (Brotli o gzip) y caché larga de estáticos (CSS, JS, imágenes) en Nginx. CDN (p. ej. Cloudflare) si el proyecto recibe tráfico de toda España.
+- Medir con **PageSpeed Insights** (móvil) al publicar y compararlo con la competencia.
 
 ### 3.8 Google Analytics 4
 - En un archivo aparte (`/js/analitica.js`) cargado con `defer`, ID en `GA_ID`. Cuenta de Framarketing; propiedad = dominio de la web.
@@ -402,6 +455,12 @@ Lo que no tenga aún se deja como variable vacía y se apunta como pendiente.
 
 ### 3.10 Píxel de Meta (Facebook / Instagram)
 - Con su ID (`META_PIXEL_ID`) y eventos: `PageView`, `Lead` (formulario), `CompleteRegistration` (alta), `Purchase` (pago).
+- **Un píxel (conjunto de datos) por proyecto**, con el nombre del proyecto («optalia web», «togalia web»…), en el portfolio «Agencia Framarketing». Nada de píxeles con nombres sueltos («1», «2», «3»).
+- **Dominio verificado en Meta Business** (Configuración → Seguridad de la marca → Dominios → Añadir), obligatorio en cada proyecto: sin él, Meta limita los eventos que usa para los anuncios.
+  - Por **metaetiqueta** `<meta name="facebook-domain-verification" content="…">` en la cabecera de la web pública (también en la página de inicio), con el código en `META_VERIFICACION_DOMINIO` del `.env`, nunca escrito a mano en la plantilla. En una web estática, en el `/js/config.js` generado al desplegar o por **registro DNS TXT**.
+  - Tras publicarla, pulsar «Verificar dominio» en Meta (puede tardar hasta 72 h).
+  - Lo mismo vale para Google Search Console si no se verifica por DNS: `GOOGLE_VERIFICACION`.
+- Comprobar con «Probar eventos» del Administrador de eventos que llega el `PageView` tras aceptar las cookies.
 - Opcional: API de Conversiones desde el servidor, para no perder eventos por bloqueadores.
 
 ### 3.11 Banner de cookies (obligatorio por ley: LSSI y RGPD)
@@ -419,6 +478,33 @@ Lo que no tenga aún se deja como variable vacía y se apunta como pendiente.
 ### 3.13 Notas por tecnología
 - **Spring Boot + Thymeleaf** (como romatel.es): sitemap y robots en un `SeoController`; etiquetas en el fragmento `head.html` con parámetros `th:with`; favicon y archivo de Google en `/static/`; el `canonical` lo pasa el controlador como variable del modelo (`#request` no está disponible en Thymeleaf).
 - **Laravel / Inertia, NestJS + React, etc.**: las mismas piezas en la plantilla base (`app.blade.php`, `index.html`) y rutas propias para `/sitemap.xml` y `/robots.txt`.
+- **Node.js + Express** (como framarketing.es y allcotex.com): rutas propias `app.get('/sitemap.xml')` y `app.get('/robots.txt')`; etiquetas en un parcial común de la cabecera; `canonical` construido en el servidor con `req.path`; `compression()` activado y `app.disable('x-powered-by')`; el 404 devuelve una página HTML con `noindex` y enlaces a las páginas principales, no solo texto plano.
+- **Next.js**: `metadata` o `generateMetadata` en cada página, `app/sitemap.ts` y `app/robots.ts`, y el JSON-LD dentro del componente de la página.
+
+### 3.14 Cabeceras de seguridad (en Nginx o en el backend)
+- `Strict-Transport-Security` (HSTS), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` (o `frame-ancestors` en la CSP), `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy` (cámara, micro y ubicación desactivados si no se usan) y una `Content-Security-Policy` que permita solo los dominios que la web usa (Stripe, Google, Meta…).
+- Ocultar las cabeceras que delatan la tecnología (`X-Powered-By`): en Express con `app.disable('x-powered-by')`; en Plesk con `proxy_hide_header X-Powered-By;` en las directivas adicionales de Nginx.
+- Comprobar con securityheaders.com.
+
+### 3.15 Confianza y prueba social (lo que convierte la visita en cliente)
+- **Reseñas reales**: ficha de Google Business con reseñas y enlace directo para dejarlas; testimonios en la web solo de clientes reales (nombre, empresa y, si se puede, logo). Nunca inventados ni «ilustrativos».
+- **Casos de éxito** con datos (antes/después: tráfico, ventas, ROAS) y enlace a la web del cliente.
+- **Redes sociales enlazadas** y visibles en el pie (y en `sameAs` del schema).
+- **Fichas de productos digitales** (módulos, plugins, apps): versiones compatibles, capturas o vídeo de demo, registro de cambios (changelog), qué incluye la licencia y valoraciones de compradores.
+- Precios «desde» visibles cuando el sector lo permita, y el proceso de trabajo explicado en pasos (diagnóstico → propuesta cerrada → desarrollo → entrega).
+
+### 3.16 Revisión rápida de SEO (propia o de la competencia)
+Con la web abierta, pegar en la consola del navegador (F12 → Consola):
+```js
+const q=s=>document.querySelector(s), im=[...document.images];
+({title:document.title, desc:q('meta[name=description]')?.content, canonical:q('link[rel=canonical]')?.href,
+ h1:[...document.querySelectorAll('h1')].map(e=>e.innerText.trim()), h2:document.querySelectorAll('h2').length,
+ schema:[...document.querySelectorAll('script[type="application/ld+json"]')].map(s=>{try{const j=JSON.parse(s.textContent);return [].concat(j['@graph']||j).map(x=>x['@type'])}catch(e){return 'error'}}),
+ imagenes:im.length, sinAlt:im.filter(i=>!i.alt).length, palabras:document.body.innerText.split(/\s+/).length,
+ urlsSitemap:(await (await fetch('/sitemap.xml')).text()).match(/<loc>/g)?.length||0})
+```
+- Devuelve title, description, canonical, H1, número de H2, tipos de schema, imágenes sin `alt`, palabras de la página y URLs del sitemap.
+- La tecnología se ve en las cabeceras (F12 → Red → la primera petición): `x-nextjs-*` = Next.js; ETag `W/"tamaño-hash"` con `charset=utf-8` en minúsculas = Express; `X-Powered-By: PleskLin` = Plesk.
 
 ---
 
@@ -493,10 +579,10 @@ Lo que no tenga aún se deja como variable vacía y se apunta como pendiente.
   2. **Estructura por bloques** (árbol con emojis: infraestructura, backend, frontend, landing).
   3. Arrancar en local (PowerShell), cada comando con su tabla `Parte | Qué hace`.
   4. Producción (VPS), secretos, Stripe, copias, actualizar.
-- `CLAUDE.md` con las reglas de la sección 0, la línea **`@docs/REQUISITOS-SAAS.md`** (carga este documento en cada sesión) y la ficha del proyecto: tipo, nivel de seguridad (alta o media) y soporte con permiso.
+- `AGENTS.md` con las reglas de la sección 0, la línea **`@docs/REQUISITOS-SAAS.md`** (carga este documento en cada sesión) y la ficha del proyecto: tipo, nivel de seguridad (alta o media) y soporte con permiso.
 - `docs/REQUISITOS-SAAS.md`: copia automática de este documento (la pone el script; no se edita a mano).
 - `docs/plan.md` (alcance, fases y lo pendiente) y, en seguridad alta, `docs/SEGURIDAD.md`.
-- `.claude/mapa.md` con el mapa de módulos.
+- `docs/mapa.md` con el mapa de módulos.
 - `docs/API.md` si el SaaS tiene API, y `android/README.md` si tiene app.
 
 ---
@@ -507,23 +593,30 @@ Lo que no tenga aún se deja como variable vacía y se apunta como pendiente.
 
 ### 6.1 Todos los proyectos (SaaS y web corporativa)
 
-- [ ] `CLAUDE.md` con `@docs/REQUISITOS-SAAS.md`, la copia en `docs/` y el proyecto en la lista del script de sincronización
-- [ ] Páginas legales (aviso legal, privacidad, cookies) con los datos reales del titular
+- [ ] **Ninguna variable de una letra** ni sin significado: todas con palabras en español que digan qué guardan
+- [ ] **Cero rastros de Claude, Claudia, Anthropic o IA** en GitHub: ramas, commits, PR, etiquetas, comentarios y nombres de archivo (`AGENTS.md` y `docs/mapa.md`; ni `CLAUDE.md` ni carpeta `.claude/`)
+- [ ] `AGENTS.md` con `@docs/REQUISITOS-SAAS.md`, la copia en `docs/` y el proyecto en la lista del script de sincronización
+- [ ] **Aviso legal, privacidad y cookies publicados**, enlazados en el pie, con el titular de su grupo (ROMATEL GLOBAL SL · B26573931, o GRUPO ALLCOTEX CONFECCIÓN Y CONFORT SL · B19420660)
+- [ ] **Ni un texto provisional** en lo publicado: nada entre corchetes, «pendiente», «XXX» ni datos inventados
 - [ ] WhatsApp, teléfono y formulario visibles; llamadas a la acción claras
 - [ ] Cabecera y menú lateral siempre oscuros; la zona central cambia entre claro y oscuro (sigue al sistema, con botón) y tiene buen contraste en los dos
 - [ ] Title y description **únicos** en cada página; un solo H1; `canonical`
+- [ ] Ningún `<h2>` que solo repita la marca; `FAQPage` en las páginas con preguntas frecuentes
+- [ ] `robots.txt` no bloquea ninguna página pública que deba posicionar (p. ej. `/contacto`)
+- [ ] Cabeceras de seguridad (3.14) puestas y sin `X-Powered-By`; PageSpeed móvil medido
+- [ ] Prueba social (3.15): reseñas o testimonios reales y redes enlazadas en el pie; en productos digitales, versiones compatibles y changelog
 - [ ] Open Graph correcto (probar la URL en opengraph.xyz) y Schema válido (search.google.com/test/rich-results)
 - [ ] `/sitemap.xml` y `/robots.txt` correctos; favicon visible
 - [ ] Imágenes con `alt`, WebP y lazy; URLs limpias; sin errores 404 en JS, CSS ni imágenes
 - [ ] Móvil sin scroll horizontal y menú móvil funcionando
 - [ ] **Google Analytics 4** recibe datos (Informes → Tiempo real), ID en el `.env`
 - [ ] **Search Console** verificado, sitemap enviado e indexación solicitada de las páginas clave
-- [ ] **Píxel de Meta** con eventos (ID puesto, no vacío)
+- [ ] **Píxel de Meta** con eventos (ID puesto, no vacío), un píxel con el nombre del proyecto y **dominio verificado en Meta Business** (metaetiqueta o DNS) y botón «Verificar dominio» pulsado
 - [ ] **Banner de cookies** que bloquea Analytics y Píxel hasta aceptar
 - [ ] **Formularios**: llegan los emails y el **webhook a n8n**, probado con un envío real
 - [ ] Despliegue: Nginx y HTTPS; en SaaS además Docker dev/prod comentados, `.env.example` y generador de secretos
 - [ ] Copias (4.1): proyecto en `/opt/<proyecto>`, BD con imagen oficial, **imagen propia añadida a `IMAGENES`** (lo hace Claude si tiene acceso al VPS; si no, me lo recuerda), Salud con las copias en **verde** y su BD presente en el log de la siguiente copia
-- [ ] README y CLAUDE.md (en SaaS además plan.md, mapa y, en seguridad alta, SEGURIDAD.md)
+- [ ] README y AGENTS.md (en SaaS además plan.md, mapa y, en seguridad alta, SEGURIDAD.md)
 
 ### 6.2 Solo SaaS
 
@@ -534,7 +627,7 @@ Lo que no tenga aún se deja como variable vacía y se apunta como pendiente.
 - [ ] Cuotas + pago con Stripe + webhook firmado · marcar pagada, anular, cargos sueltos, recibos
 - [ ] Impagos: avisos 7 y 3 días, gracia, solo lectura, regularización automática
 - [ ] Campana de avisos + email + push, con preferencias por usuario
-- [ ] Mensajes internos y comunicados del superadmin
+- [ ] Mensajes internos (de dos y de grupo), soporte de cada usuario con el superadmin y comunicados
 - [ ] Sugerencias con bandeja, estados y «Mis sugerencias»
 - [ ] Tablas: CRUD, selección múltiple, acciones en bloque, exportar, archivados, papelera, deshacer
 - [ ] Salud con semáforo, tareas y alertas por email; **estado de copias** leído de `/var/lib/estado-copias` (4.1)
@@ -550,3 +643,287 @@ Lo que no tenga aún se deja como variable vacía y se apunta como pendiente.
 - [ ] Landing de venta con planes, PWA, diseño sencillo
 - [ ] Antes de clientes reales: textos legales revisados y servidor en la UE (en seguridad alta, también pentest externo y contrato de encargado del tratamiento)
 
+---
+
+## 7. Errores que Fran ya ha corregido (no repetirlos en ningún proyecto)
+
+> Cada fallo que Fran ha tenido que señalar se apunta aquí con la regla que deja. Claude lo lee antes de trabajar y **no lo repite**. Se añaden los nuevos al final, con fecha.
+
+| Fecha | Error | Regla que queda |
+|---|---|---|
+| 9/12/2026 | Se conectó el antivirus de Togalia a una red compartida con Optalia | **Los proyectos nunca se vinculan entre sí.** Un servicio común (como `clam-antivirus`) entra en cada proyecto por **su propia red**, y los proyectos no se ven entre ellos |
+| 9/12/2026 | Commits con un autor o email que no eran los de Fran | Commits **solo** a nombre de `fcomanuel00` <`fmrodriguez91@hotmail.com`>, **hechos en el PC de Fran** para que salgan firmados (*Verified*), sin menciones a Claude |
+| 12/12/2026 | La tabla de Clientes no dejaba crear, ni seleccionar varios, ni archivar o borrar | El estándar 1.8 se aplica **sin que Fran lo pida**: toda tabla nace con crear, editar, selección múltiple, acciones en bloque, archivar, papelera y exportar |
+| 13/12/2026 | «Entrar como» existía pero solo dentro de una pestaña de la ficha, y Fran no lo encontraba | Lo que pide el estándar tiene que **verse donde se espera**: botón en la fila de la tabla y en la cabecera de la ficha, no escondido |
+| 13/12/2026 | Las búsquedas no parecían editables (solo se editaban pulsando en un hueco de la fila) | Toda fila editable lleva un botón **«✏️ Editar»** visible. El enlace del nombre no sustituye a la edición |
+| 13/12/2026 | La plataforma mandaba al anuncio oficial, ilegible («tanto texto para decir que quiere 50 almohadas») | La app **facilita la vida**: explica en lenguaje llano lo importante (qué, cuántos, dónde, para cuándo, requisitos). Enviar a otra web es el último recurso |
+| 13/12/2026 | El resumen falló (la IA estaba apagada) y el aviso salió arriba, fuera de la vista: «no ha hecho nada» | Si un botón no puede funcionar, el **motivo se ve junto al botón** y se ofrece la solución ahí mismo (p. ej. «Activar la IA») |
+| 13/12/2026 | Pagos de Stripe de todos los proyectos llegaban al webhook de cada uno, y los cobros no se distinguían | Cada pago va **etiquetado con su proyecto** (`metadata.proyecto`, descripción «Proyecto · …» y sufijo en el extracto) y cada webhook **ignora lo que no es suyo** |
+| 13/12/2026 | Se abrió una pestaña nueva de Chrome cuando Fran ya tenía la página abierta | En el navegador de Fran se trabaja **en la pestaña que él ya tiene abierta** si la nombra; no se abren pestañas de más, y las abiertas por Claude se cierran |
+| 13/12/2026 | Un píxel de Meta se llamaba «3» | Todo recurso externo (píxel, webhook, clave) lleva el **nombre del proyecto** |
+| 14/12/2026 | Las legales publicaban «NIF: [pendiente]» y «Domicilio: [pendiente]» | **Nunca se publica un dato de relleno.** Si no se tiene, la línea no sale (2.1) |
+| 14/12/2026 | El titular de Optalia figuraba como persona física | Titular de Optalia: **ROMATEL GLOBAL SL (B26573931)**, sin domicilio. Preguntar el titular de cada proyecto antes de publicar las legales; no deducirlo |
+| Oct. 2026 | Buscaba el código de Rutinova en una carpeta que no era (estaba en WSL, que la herramienta de carpetas no abre) | Todo proyecto vive en `C:\Proyectos\<repo>` enlazado a GitHub. Si no aparece ahí, preguntar dónde está en vez de dar vueltas |
+| 26/11/2026 | En el menú lateral de Rutinova se marcaban (sombreados) tres botones a la vez | En el menú solo se marca la opción activa; comprobarlo con una captura en las páginas cuyas rutas empiezan igual |
+| 9/12/2026 | Seguía preguntando paso a paso después de que Fran dijera «hazlo todo, no me preguntes» | Cuando Fran dice «hazlo todo» o «hazlo tú», se hace todo seguido. Solo se para ante algo irreversible o un dato que solo tiene él |
+| 9/12/2026 | Dije que no tenía acceso al VPS porque `ssh root@rutinova.es` falló («Host key verification failed») | Al VPS se entra **por IP**: `ssh root@84.246.212.108` desde el PowerShell del PC de Fran. Antes de decir «no tengo acceso», probar todas las vías |
+| 9/12/2026 | Un comando SSH mandado desde PowerShell se rompió (PowerShell interpretó `$(date …)` y las comillas) y dejó un archivo vacío en `/root` | Los scripts para el VPS van en un `@'…'@`, sin `\r`, en base64: `echo <base64> \| base64 -d \| bash`. Si algo se crea por error en el servidor, se borra y se dice |
+| 9/12/2026 | En un resumen puse «Avisar por email» sin explicarlo y Fran tuvo que preguntar «esto qué es» | Cada función nueva se explica en una frase: qué hace y dónde está. Nada de nombres de botones sueltos |
+| 9/12/2026 | Iba a lanzar en el VPS una simulación de algo que aún no estaba desplegado (habría salido el resultado del código viejo) | Antes de probar algo en producción, comprobar qué versión hay desplegada |
+| 14/12/2026 | El código de verificación del dominio en Meta se escribió a mano en la plantilla de Rutinova | Los códigos de verificación (Meta y Google) también van en el `.env` (`META_VERIFICACION_DOMINIO`, `GOOGLE_VERIFICACION`), como los IDs (3.10) |
+| 7/12/2026 | Una mejora propuesta para Togalia cambiaba pantallas que ya funcionaban («solo añadimos funcionalidades, no quitamos las existentes… incluso la interfaz, no la toques») | En un proyecto con clientes **solo se añade**: no se quitan funciones ni se cambia la interfaz que ya funciona; se mejora encima |
+| 7/12/2026 | Una función nueva de Togalia se iba a hacer solo para la web («no olvides que tenemos APIs») | Toda función nueva entra **también en la API v1 y en los webhooks** (1.17) en el mismo cambio, con su documentación |
+| 8/12/2026 | Para invitar a su abogado, el rol «Abogado» de Togalia le dejaba ver todos los expedientes, clientes, agenda y facturas del despacho | Al invitar a alguien del equipo se puede elegir ahí mismo **«Solo los asuntos que le asigne»**: ve solo lo suyo, sin facturas ni clientes de otros asuntos (1.1) |
+| 8/12/2026 | Una respuesta de una letra («v») se tomó como un «sí» para corregir el documento común, y Fran no quería que se tocara | El documento común **solo se edita cuando Fran lo pide expresamente**. Si lo manda sin más, es para revisar qué le falta al proyecto. Si la respuesta no es un sí claro, se pregunta |
+| 14/12/2026 | El formulario de contacto de Togalia no llegaba a n8n y el código de Google Search Console estaba escrito a mano en `index.html` | Todo formulario manda también el **webhook firmado a n8n**, en segundo plano y con reintentos (3.12), y el flujo de n8n **comprueba la firma**. El cuerpo firmado va con las claves en orden alfabético, porque n8n puede reordenarlas al leerlo y la firma dejaría de cuadrar. Las etiquetas de verificación de Meta y Google van en el HTML (no las aceptan si las añade JavaScript), puestas al arrancar desde el `.env` |
+| 21/12/2026 | Al quitar la oferta de Rutinova, Fran dijo «dejamos la cuota tal cual» y se dejaron en la web los precios baratos de la oferta, cuando quería los normales | Cuando una frase sobre precios o cobros se puede leer de dos maneras (lo que pagan los clientes actuales o lo que verá la web), **preguntar antes** con una tabla «antes → después». Los clientes actuales nunca cambian de importe (precio congelado) |
+| 2/1/2027 | Los repos tenían `CLAUDE.md` y una carpeta `.claude/`, y un PR salía de una rama `claudia/…` | **Ni rastro de IA en GitHub**: instrucciones en `AGENTS.md`, mapa en `docs/mapa.md`, ramas con nombre en español. No se borran esos archivos: se renombran, porque sin ellos las sesiones en la nube no cargan el estándar |
+
+---
+
+## 7. Errores ya corregidos (no repetir)
+
+> Fallos que Fran ha tenido que corregir. Claude los revisa antes de entregar algo parecido. Si aparece uno nuevo, se añade aquí con la regla que lo evita.
+
+### 7.1 Datos de clientes y privacidad
+| Error | Regla para no repetirlo |
+|---|---|
+| Capturas de la landing con el nombre y la carta de un cliente real (Galán en el hero de Mesira) | Las capturas y demos usan **solo** el cliente ficticio de demo («Restaurante Demo»). Nunca datos, nombres ni logos de clientes reales |
+| Textos de ejemplo de los formularios con el nombre de un cliente real («galan» en el campo Local) | Ejemplos **genéricos** («mi-bar», «Mi restaurante»), nunca de un cliente |
+| Pistas de que existe un superadmin (mensajes tipo «vacío si eres superadmin», rutas o archivos con su nombre a la vista) | El acceso de superadmin es **secreto**: sin textos, ayudas ni nombres de archivo que lo delaten; su código se carga aparte |
+| Correos redactados en nombre de Fran con su teléfono o su email | En los correos que firma Fran, **solo su nombre** |
+
+### 7.2 Despliegue y servidor
+| Error | Regla para no repetirlo |
+|---|---|
+| Desplegar o avisar de despliegues en Vercel cuando ya no se usa | Los proyectos van en el **VPS con Docker**. Vercel desactivado (`ignoreCommand: "exit 0"`); no se publica nada ahí |
+| Cambios hechos a mano en el VPS que no estaban en GitHub (commit de otra sesión, topes de RAM en el compose) y que bloquearon el `git pull` | **Nada se cambia solo en el VPS.** Todo va primero al repo y el VPS solo hace `git pull`. Si se encuentra un cambio local, se sube al repo antes de seguir, sin perderlo |
+| Healthcheck con `localhost` que fallaba (en Alpine resuelve a IPv6 y la app escucha en IPv4) | En los healthchecks, **`127.0.0.1`**, nunca `localhost` |
+| Correo por SMTP en el puerto 587, que Plesk no tiene abierto | En el servidor de correo de Plesk, **puerto 465** (SSL) |
+| Etiquetas de Watchtower al revés (la base de datos actualizándose sola) | Base de datos con `watchtower.enable: "false"`; comprobarlo en cada compose |
+| Un comando con tubería (`\| tail`) que escondió un error y siguió como si nada | En bash, `set -o pipefail` (o comprobar cada paso) en comandos encadenados que borran o mueven cosas |
+| Ediciones de archivos con tildes desde PowerShell que salieron mal (acentos rotos) | Para editar textos con tildes en el PC, un script de **Node** (UTF-8) o las herramientas de archivos, no cadenas pasadas por PowerShell |
+| Carpeta local del PC desfasada respecto a GitHub | Al empezar, `git pull --ff-only` en `C:\Proyectos\<repo>`; al terminar, el PC queda al día |
+
+### 7.3 Producto y pantallas
+| Error | Regla para no repetirlo |
+|---|---|
+| Botones relacionados separados (por ejemplo, «Impresión directa» lejos de «Instalar app») | Las acciones del mismo tipo van **juntas**, una al lado de otra |
+| Listados de avisos que no seguían el orden de llegada (pedidos web aparte) | Los avisos se **mezclan por orden de llegada**; si un canal tiene prioridad, se le da con una ventaja de tiempo, no separándolo |
+| Probar una función en la app que no era (el aviso «Sin internet» solo está en la sala) | Al entregar, decir **dónde** se prueba cada cosa (qué app, qué pantalla) |
+| IDs de Analytics o Tag Manager escritos a mano en el código | Los IDs van en el `.env` y, en webs estáticas, en `/js/config.js` generado al arrancar (3.10 y 3.11) |
+
+### 7.4 Forma de trabajar
+| Error | Regla para no repetirlo |
+|---|---|
+| Mandar varios pasos de golpe | **Un paso cada vez** y esperar confirmación (sección 0) |
+| Comandos sin explicar | Siempre la tabla `Parte \| Qué hace` |
+| Contestar a un mensaje que era para otra conversación («eso no era para ti») | Si un mensaje no encaja con la tarea en curso, **preguntar** antes de ponerse a hacerlo |
+| Pedir a Fran que haga a mano algo que Claude podía hacer (por ejemplo, editar el `.env` del VPS teniendo acceso) | Si hay acceso (PC, VPS por SSH, GitHub), **lo hace Claude** y luego lo cuenta |
+
+### 7.5 Lecciones de Juvemail (13-14/12/2026): móvil, apps y servidor
+
+**Móvil y pantallas**
+| Error | Regla para no repetirlo |
+|---|---|
+| Avatares con la inicial en cada fila que solo ocupaban sitio | Nada decorativo que quite espacio en listas del móvil. Selección en el móvil **manteniendo pulsado**; la casilla solo en PC |
+| Deslizar una fila borraba sin poder elegir | Los gestos (deslizar a izquierda/derecha) se **configuran en Ajustes**, con opción «Nada» para desactivarlos |
+| Al seleccionar aparecía de golpe una barra llena de iconos | Barra de selección **compacta**: las 3-4 acciones principales y el resto en un menú **⋮** |
+| Botones con texto que llenaban la pantalla del móvil | En el móvil, **solo iconos** con bocadillo al mantener pulsado; el texto, en PC |
+| Barra de filtros que ocupaba 3 líneas en el móvil | Cada barra cabe en **una línea** en el móvil: orden solo con icono (↕) y acciones juntas en la misma fila |
+| Botones de Configuración que no cabían en el móvil | Probar **cada pantalla a 360 px** antes de entregar: nada se corta ni obliga a hacer scroll horizontal |
+| Al hacer scroll en el menú lateral se movía la lista de detrás | Menús y paneles superpuestos **bloquean el scroll** del fondo |
+| El contenido (un correo, un documento) no se podía ampliar en el móvil | El contenido de lectura permite **zoom** (pellizcar y botones A−/A+) |
+| Menú lateral estrecho y sin poder ordenar los elementos | Las listas del usuario que importan (cuentas, carpetas) se pueden **ordenar** (arrastrando en PC y con flechas en el móvil) |
+| Opciones de seguridad sin ajuste (las imágenes siempre bloqueadas) | Lo que se bloquea por seguridad lleva un **ajuste para cambiarlo**, con una línea que explica el riesgo |
+
+**Rendimiento y conexiones**
+| Error | Regla para no repetirlo |
+|---|---|
+| Abrir un elemento tardaba mucho porque esperaba en la misma cola que la sincronización | Lo que el usuario pide **no espera detrás de tareas de fondo**: canal o cola propia para lo interactivo, comprobación de conexiones muertas y caché de lo recién abierto |
+| Una conexión fallida quedaba abierta | Toda conexión a un servidor externo **se cierra al fallar**, con tiempo máximo por operación |
+| La app reintentaba contraseñas incorrectas y el fail2ban del VPS bloqueó la IP del contenedor (se cayeron todos los buzones) | **Nunca reintentar una contraseña rechazada** en bucle (pausa mínima de 10 min). La red Docker del proyecto, en la lista blanca de fail2ban si la app se conecta a servicios del propio VPS |
+| Se podía añadir dos veces la misma cuenta | Impedir **duplicados** en el backend (no solo en la pantalla) |
+
+**Textos y mensajes**
+| Error | Regla para no repetirlo |
+|---|---|
+| Un error hablaba de Gmail cuando el servidor era otro | Los mensajes de error dicen **lo que pasa de verdad** en ese caso, sin suponer el proveedor |
+| Textos que mencionaban a la competencia | **Nunca nombrar a la competencia** en la app, la landing ni los anuncios |
+| Creativos o banners que no se parecían a la app real | Las imágenes de anuncios y landing muestran **la app tal como es** (capturas de la demo) |
+
+**Apps (Windows y Android)**
+| Error | Regla para no repetirlo |
+|---|---|
+| Opción «Cambiar servidor» que no hacía falta y confundía | Las apps llevan el **servidor fijo** del producto; nada de opciones técnicas para el usuario |
+| «Recargar» en Windows no cogía la versión nueva | Recargar **vacía la caché**; si no hay conexión, pantalla «Reintentar» |
+| Los avisos de Android no funcionaban en Android 14+ por falta de un permiso (`ACCESS_NETWORK_STATE`) | Revisar los **permisos que exige cada versión nueva** de Android antes de publicar una APK |
+| El icono tenía un punto rojo que parecía una notificación | Los iconos **no imitan avisos** (puntos, números). Cambiar el icono en **todas** las versiones a la vez (Android, Windows, web) |
+| Seguía saliendo el icono viejo: la carpeta local de descargas tenía el instalador antiguo, y Windows guarda caché de iconos | Al sacar versión, **actualizar todas las copias** (VPS, Release de GitHub y carpeta local `descargas`) y refrescar la caché de iconos (`ie4uinit.exe -show`) |
+| La landing y la página de descargas mostraban la versión anterior | En cada versión nueva, actualizar el **número de versión** en la landing y en descargas en el mismo commit |
+| Se podía perder la firma de la APK | La clave de firma (`.keystore`) **fuera de Git** y con copia en el PC de Fran: sin ella no se puede actualizar la app |
+
+**Legal y medición**
+| Error | Regla para no repetirlo |
+|---|---|
+| Píxel de Meta pedido sin aviso de cookies ni verificación de dominio | El píxel se carga **solo tras aceptar** las cookies, y la metaetiqueta de verificación va en el `<head>` estático de la home (3.10 y 3.11) |
+| Faltaban aviso legal, privacidad y cookies | Las tres legales **desde la primera publicación**, con el titular que diga Fran y **sin domicilio** si no lo quiere publicar. Pie con «Desarrollado por Framarketing» enlazado a su web |
+
+---
+
+# Anexo · Pendientes detectados por proyecto (revisiones del 9/12/2026)
+
+> Lista de lo que le faltaba a cada proyecto en esa fecha. Cada proyecto mira **solo su apartado**, comprueba antes si ya está hecho y lo marca al completarlo. Nada de esta lista quita funciones.
+> La revisión se hizo leyendo el código desde fuera: si al comprobarlo algo **ya existe en parte**, se **completa** lo que falte, no se crea de cero; y si algo de la lista no es cierto, se corrige aquí.
+
+## Togalia · seguridad ALTA · soporte con permiso: SÍ
+
+> Revisado contra el código real de Togalia el 9/12/2026. «Solo lo que tenga asignado» (1.1) ya está hecho.
+
+**Faltan (confirmado)**
+1. CLAUDE.md: la línea `@docs/REQUISITOS-SAAS.md` (la copia la pone el script) y la ficha «Tipo: SaaS · Nivel de seguridad: ALTA · Soporte con permiso: SÍ». ✅ 12/12/2026: hecho. Desde el 2/1/2027 se llama `AGENTS.md`.
+2. Sugerencias (1.7): no existen. Botón «Sugerir una mejora» en la cabecera para todos los roles, bandeja en Plataforma con estados y respuesta, y «Mis sugerencias». Las capturas se guardan cifradas como los demás documentos.
+3. Menú Plataforma (1.2): mismo orden que el estándar: Resumen, Despachos (con Solicitudes = los Contactos actuales), Cobros, Sugerencias, Comunicados, Actividad, Salud. BOE, Uso IA y lo demás van después.
+   - **Resumen**: añadir las sugerencias nuevas y las alertas de salud (hoy no las muestra).
+   - **Solicitudes (1.15)**: Contactos guarda la petición y avisa por email, pero faltan los botones **«Crear despacho»** y **«Crear demo»** con los datos de la solicitud ya rellenos.
+4. Ficha del despacho con pestañas (1.2): hoy es una sola página. Pestañas Datos · Plan y cobros · Usuarios · Actividad · Soporte.
+5. Menú del despacho (1.2): añadir **Mensajes**, **Suscripción** y **Actividad** como entradas propias. Hoy Suscripción y Actividad están dentro de Ajustes: se añaden las entradas sin quitar lo que hay en Ajustes.
+6. Tablas del superadmin (1.8): Despachos y Cobros no tienen selección múltiple ni acciones en bloque. Usar el mismo componente que en el panel del despacho.
+7. Entrar como desde el administrador del despacho (1.12): ver la app como un miembro de su equipo o un cliente, en solo lectura y con registro. Si por el secreto profesional no conviene, dímelo y lo dejamos fuera.
+8. Mensajes internos del equipo (1.6): no existen. Solo está el chat con el cliente dentro de cada expediente, que se mantiene. ✅ 29/12/2026: hecho. Menú «Mensajes» con conversaciones de dos y de grupo, adjuntos y la de soporte de cada usuario con el superadmin (Plataforma › Mensajes); campana y email a los 15 minutos sin contenido; API v1 y webhook `mensaje_interno.nuevo`.
+9. Marca del despacho (1.14): logo y colores propios. No existe.
+10. Medición (sección 3): el ID de Analytics está escrito a mano en `landing/assets/cookies.js` (`G-VW3NWFDY5Y`). Como la landing es HTML estático, pasarlo a `/js/config.js` generado al desplegar desde el `.env`. Faltan también el Píxel de Meta (con consentimiento) y el webhook firmado del formulario de contacto hacia n8n. ✅ 14/12/2026: hecho todo. Analytics y píxel de Meta (1530615101522475, con consentimiento, eventos `PageView` y `Lead`) salen del `.env` en `assets/config.js`, generado al arrancar el contenedor web; las verificaciones de Meta y de Google, también del `.env`; y el formulario de contacto manda el webhook firmado a n8n (flujo «Leads Web Togalia»: guarda el lead y crea la oportunidad en Odoo Romatel sin duplicar), en segundo plano y con reintentos.
+11. GitHub Actions (1.20): las pruebas existen. Falta que se pasen solas en cada push.
+12. Baja (1.16): «Eliminar mi cuenta» no existe. Para cancelar solo está el portal de Stripe: añadir el botón «Cancelar suscripción» que funcione con el sistema de cuotas (activa hasta fin del periodo pagado y después solo lectura).
+13. Cobros (1.4): falta el enlace firmado «Pagar ahora» en los emails, para pagar sin entrar, y el precio de lanzamiento con fecha de fin.
+14. Alta (1.15): falta el email de bienvenida (hoy solo llega «elige tu contraseña») y la aceptación de condiciones con fecha y versión.
+15. Salud y copias (1.9 y 4.1): añadir el estado de copias leyendo `/estado-copias/tg_postgres.json` (montar `/var/lib/estado-copias` en solo lectura).
+16. Documentación (sección 5): faltan `docs/plan.md` y `docs/mapa.md`. El README y `docs/SEGURIDAD.md` ya están.
+
+**Existen en parte (completar, no crear de cero)**
+17. Comunicados (1.6): ya existen como «Avisos para los despachos» (a todos o por plan, salen en «BOE y leyes» y, si son importantes, como franja arriba). Falta: enviar a **un solo despacho**, que salgan en la **campana** y que lleguen **por email**.
+18. Modo claro y oscuro (2.1): la app ya sigue el modo del sistema y el menú lateral ya es siempre oscuro. Falta: la **cabecera** siempre oscura también en modo claro, el **botón** para cambiar de modo y la opción en **Mi perfil**.
+---
+
+## Rutinova · seguridad MEDIA · soporte con permiso: NO · tiene clientes reales
+
+> Revisado contra el código real de Rutinova el 9/12/2026. Ya están bien: sugerencias con bandeja y estados, «Mis sugerencias», salud con semáforo, actividad, tablas con selección y papelera, cobros por cuotas con «Pagar ahora» firmado, push, mensajes, marca y mapa del proyecto.
+
+**Faltan**
+1. AGENTS.md: ficha «Tipo: SaaS · Nivel de seguridad: MEDIA · Soporte con permiso: NO» y la línea `@docs/REQUISITOS-SAAS.md`. La copia de `docs/` la mantiene el script de sincronización (no se edita a mano).
+2. Documentación (sección 5): falta `docs/plan.md`. El mapa (`docs/mapa.md`) ya está.
+3. Ficha del gimnasio con pestañas (1.2): Datos · Plan y cobros · Usuarios · Actividad · Soporte.
+4. Mi perfil (1.3 y 1.5): añadir «Mis sesiones» (ver y cerrar sesiones abiertas) y preferencias de avisos (qué quiere recibir por email y por push).
+5. Salud (1.9): faltan las **versiones** y las **alertas por email** cuando una tarea programada se para o la copia no se hace.
+6. Impagos (1.4): falta pasar a **solo lectura al acabar la prueba sin elegir plan**.
+7. Cobros (1.4): «Avisar por email» se puede hacer cuota a cuota, pero **no en bloque** desde la tabla de cobros.
+8. Baja (1.16): falta el botón **«Cancelar suscripción»** en Mi suscripción (activa hasta fin del periodo pagado y después solo lectura).
+9. Solicitudes (1.15): el formulario de la landing va a n8n, pero no hay bandeja en el superadmin. Añadir «Solicitudes» con «Crear gimnasio» y «Crear demo» con un clic.
+10. Alta (1.15): aceptación de condiciones y privacidad guardando fecha y versión.
+11. Integraciones (1.17): la API v1 es solo para la app del móvil. Añadir claves de API para el gimnasio (n8n), webhooks salientes firmados, OpenAPI y `docs/API.md`, siguiendo el modelo de Togalia. Las **claves nuevas** responden `402` en solo lectura; la API de la app del móvil puede seguir con su `423`.
+12. Medición (sección 3): el ID de Analytics está escrito a mano en `app.blade.php` y debe ir al `.env` (`GA_ID`). Falta el Píxel de Meta (`META_PIXEL_ID`, con el mismo banner de cookies). El webhook del formulario de contacto debe ir firmado con HMAC (`CONTACT_WEBHOOK_SECRETO`).
+13. Tablas (1.8): añadir «Duplicar» a las acciones en bloque donde tenga sentido (rutinas, dietas).
+
+**Existen en parte (completar, no crear de cero)**
+14. Menú Plataforma (1.2): **Comunicados ya existe, dentro de Avisos**. Sacarlo como entrada propia y dejar el menú en el orden estándar: Resumen, Gimnasios, Cobros, Sugerencias, Comunicados, Actividad, Salud.
+15. Cabecera (1.2): Avisos, Sugerir una mejora, Instalar app y Mi perfil están en el **menú lateral**. Ponerlos en la cabecera, como en los demás SaaS. Antes de quitarlos del lateral, preguntar.
+16. Sugerencias (1.7): la bandeja filtra por estado, pero **no por tipo** (mejora, error, idea).
+17. Modo claro y oscuro (2.1): la app ya tiene el cambio de modo. Ajustarlo para que la cabecera y el menú lateral se queden siempre oscuros y solo cambie la zona central. Comprobar que la landing también tiene el botón.
+18. Entrar como (1.12): NO se avisa al gimnasio (el aviso solo existe en Togalia). Comprobar que el banner «Estás viendo como… · Salir» me sale a mí en todas las pantallas, que queda en Actividad y que durante la impersonación no se puede cambiar contraseña, email ni datos de acceso.
+19. Copias (4.1): funciona con `app:copia-hecha`. Opcional: leer también `/estado-copias/rutinova-postgres.json`, como las demás apps.
+
+**Por comprobar**
+20. App (1.18): que dentro de la app de Google Play no se pueda pagar con Stripe (se paga desde la web).
+---
+
+## Mesira · seguridad MEDIA · soporte con permiso: NO
+
+1. Menú Plataforma (1.2): Superadmin.tsx es una sola pantalla. Divídela en Resumen, Restaurantes, Cobros, Sugerencias, Comunicados, Actividad y Salud, con una ficha por restaurante (Datos · Plan y cobros · Usuarios · Actividad · Soporte).
+2. Salud (1.9): hoy solo existe `GET /api/salud`. Falta la pantalla con semáforo, BD, errores, tareas programadas (cuotas, avisos), copias, email, Stripe y disco, más las alertas por email.
+3. Actividad (1.13): no existe. Registrar accesos, entrar como, cobros, altas, bajas, borrados y cambios de permisos. El superadmin ve todo y el dueño lo de su restaurante.
+4. Sugerencias (1.7): no existe. Botón en la cabecera del panel, de la sala y de la pantalla de cocina, bandeja con estados y «Mis sugerencias».
+5. Avisos (1.5): campana en el panel con cuotas, impagos, sugerencias y entrar como, más email y push (PWA), con preferencias por usuario.
+6. Mensajes y comunicados (1.6): comunicados del superadmin a los restaurantes. Mensajes internos entre dueño y personal (valorar si aportan en hostelería y dímelo).
+7. Entrar como (1.12): NO se avisa al dueño (el aviso solo existe en Togalia). Banner «Estás viendo como… · Salir» visible para mí en todas las pantallas, registro en Actividad, solo lectura por defecto y bloqueo de cambiar contraseña o datos de acceso. Que el dueño también pueda entrar como un camarero para ver lo que ve.
+8. Acceso (1.3): «He olvidado mi contraseña» por enlace para dueños y superadmin, y «Mis sesiones» en Mi perfil.
+9. Tablas (1.8): ninguna tabla tiene selección múltiple, acciones en bloque, exportar a Excel o PDF, archivados ni papelera. Hazlo con un componente común y úsalo en carta, personal, mesas, cobros y restaurantes.
+10. Medición (sección 3): Analytics con consentimiento ya está. ✅ 14/12/2026: Píxel de Meta (2351602992081549) con consentimiento, botón «Configurar» y eventos `PageView` y `Lead`. Falta el webhook firmado de los formularios de la web pública hacia n8n.
+11. Pruebas (1.20): no hay ninguna prueba automática. Empezar por aislamiento entre restaurantes, login, permisos por rol, webhook de Stripe e impagos, y añadir GitHub Actions.
+12. Solicitudes y alta (1.15): la landing no tiene formulario. Añadir «Solicitar prueba gratuita» (con webhook a n8n), bandeja «Solicitudes», email de bienvenida y aceptación de condiciones.
+13. Baja (1.16): cancelar la suscripción, exportar los datos, papelera y borrado definitivo del restaurante.
+14. Integraciones (1.17): claves de API y webhooks salientes (por ejemplo, «pedido nuevo» o «mesa cerrada» hacia n8n), siguiendo el modelo de Togalia.
+15. Cobros (1.4): «Pagar ahora» de los emails como enlace firmado sin entrar, y precio de lanzamiento con fecha de fin.
+16. App (1.18): la sala ya se puede instalar como app (botón «Instalar app»). El **panel no**, porque no tiene `manifest`: añadírselo, con su botón.
+17. Modo claro y oscuro (2.1): no existe en ninguna parte (landing, panel, sala, cocina, carta). Cabecera y menú lateral siempre oscuros, botón que cambia la zona central (por defecto el del sistema) y opción en Mi perfil.
+18. Salud y copias (1.9 y 4.1): en la pantalla de Salud, el estado de copias leyendo `/estado-copias/mesira-db.json` (montar `/var/lib/estado-copias` en solo lectura).
+19. AGENTS.md: la línea `@docs/REQUISITOS-SAAS.md` (la copia la pone el script) y la ficha «Tipo: SaaS · Nivel de seguridad: MEDIA · Soporte con permiso: NO».
+20. Medición (sección 3): el ID de Tag Manager está escrito a mano en `apps/web/publico/analitica.js` (`GTM-5XG8RW8Q`). Como la web es estática, pasarlo a `/js/config.js` generado al desplegar desde el `.env`. ✅ 14/12/2026: hecho (`GTM_ID`, `META_PIXEL_ID` y `META_VERIFICACION_DOMINIO` en el `.env`; `docker/nginx/generar-config.sh` crea `config.js` y la etiqueta de Meta al arrancar).
+21. Menú del restaurante (1.2): Mensajes y Actividad como entradas propias cuando existan (puntos 3 y 6). Suscripción ya tiene su pantalla.
+22. Cobros · webhook de Stripe (1.4): no existe. Hoy el pago se confirma al volver de Stripe; si el dueño cierra el navegador tras pagar, la cuota no se marca. Añadir `/api/stripe/webhook` con firma comprobada e idempotente (y su prueba en 1.20).
+23. Cobros · recibos (1.4): falta el recibo PDF de cada cuota pagada, descargable en Suscripción.
+24. Avisos de cobro al dueño (1.4 y 1.5): el email diario de cobros solo llega a info@mesira.es. Al dueño no le llega nada: cuota generada, recordatorios a 7 y 3 días, vencida y pago recibido (con el «Pagar ahora» del punto 15).
+25. Impago (1.4): hoy se bloquea el panel entero del dueño (el TPV y la sala siguen funcionando). El estándar dice «solo lectura». Decidir antes de cambiarlo: mantener el bloqueo o pasar a solo lectura con banner «Cuota pendiente · Pagar ahora».
+26. Watchtower (4): las etiquetas están al revés. `mesira-db` tiene `watchtower.enable: 'true'` y la API y la web `'false'`. La base de datos debe ir en `'false'`.
+27. Comandos estándar (4): el de la demo se llama `demo` (`pnpm --filter @mesira/db demo`); añadir el alias `crear-demo`. Falta `generar-secretos`. `.env.example` ya existe en `docker/`.
+28. Sesiones (1.10): el JWT está bien firmado y se compara con la BD en cada petición, así que no se puede falsificar. Pero el panel lo guarda en `localStorage` (también la sesión del superadmin al «Entrar como»). Pasarlo a una cookie `HttpOnly`, `Secure` y `SameSite`, como Togalia, y añadir la prueba de token manipulado.
+---
+
+## Todos los proyectos · Píxel y dominio verificado en Meta (añadido el 14/12/2026)
+
+> Revisar en cada proyecto (sección 3.10). Optalia ya está hecho y sirve de modelo (`META_VERIFICACION_DOMINIO` en el `.env` y la etiqueta en `views/parciales/cabecera.ejs`).
+
+| Proyecto | Dominio | Píxel con su nombre | Dominio verificado |
+|---|---|---|---|
+| Optalia | optalia.es | ✅ «optalia web» | ⏳ etiqueta publicada el 14/12/2026; falta pulsar «Verificar dominio» |
+| Togalia | togalia.es | ✅ Píxel 1530615101522475 puesto, llega el `PageView` (comprobar que se llama «togalia web») | ⏳ etiqueta publicada el 14/12/2026; falta pulsar «Verificar dominio» |
+| Rutinova | rutinova.es | Comprobar | Falta |
+| Mesira | mesira.es | ✅ Píxel 2351602992081549 puesto (comprobar que se llama «mesira web») | ⏳ etiqueta publicada el 14/12/2026; falta pulsar «Verificar dominio» |
+| Framarketing | framarketing.es | ✅ «framarketing pixel web» | Falta |
+| ROMATEL | romatel.es | ✅ «Romatel pixel web» | Falta |
+
+- En Meta hay conjuntos de datos sin nombre («0», «1», «2»): averiguar de qué proyecto es cada uno y renombrarlos, o borrarlos si no se usan.
+
+---
+
+## Todos los proyectos · ramas con nombre de IA (añadido el 2/1/2027)
+
+- ✅ 2/1/2027 **juvemail**: el PR #1 ya estaba fusionado. Sus ramas `claudia/…` fusionadas se han borrado y la que tenía trabajo sin fusionar se llama ahora `mejora/aviso-hotmail-microsoft` (pendiente de revisar). **Falta**: las variables de una letra (`d`, `h`, `m`) de `backend/src/mail/mail.service.ts`, que ya están en `main`: renombrarlas (`fecha`, `cabeceras`, `mensaje`).
+- ✅ 2/1/2027: no queda ninguna rama `claude/…` ni `claudia/…` en los repos de la lista.
+- ✅ 2/1/2027: `CLAUDE.md` → `AGENTS.md` y mapa en `docs/mapa.md` en los seis repos. En Togalia se deja `.claude/settings.json`, que impide el «Co-Authored-By» en los commits.
+- ✅ 2/1/2027: **historial limpio** en los seis repos: sin «Co-Authored-By: Claude», «Claude-Session» ni autores «Claude», y títulos con `AGENTS.md`. Mismo contenido y mismas fechas; los commits que estaban firmados se han vuelto a firmar. Las copias del VPS se han puesto al día. Copia de cómo estaba antes en `C:\Proyectos\_copias-historial\` (se restaura con `git clone <archivo>.bundle`). La página del PR #1 de juvemail sigue mostrando el nombre antiguo de la rama: GitHub no deja cambiarlo.
+
+---
+
+## VPS (srv1) · scripts de copias
+
+1. ✅ Hecho el 9/12/2026: `backup_docker.sh` escribe `/var/lib/estado-copias/<contenedor>.json` tras cada volcado (4.1). El aviso de Rutinova se mantiene. Original guardado en `/root/backup_docker.sh.bak-2026-12-09`.
+2. ✅ Hecho el 9/12/2026: **`optalia-app`** añadida a `IMAGENES`.
+3. Revisión del 9/12/2026: todos los SaaS (Togalia, Mesira, Rutinova, Optalia, Mizancada) tienen copia de su BD, sus volúmenes y su carpeta de `/opt`. Faltaba solo la imagen de Optalia.
+4. ✅ 9/12/2026: **ClamAV común** del VPS en `/opt/clam-antivirus` (contenedor `clam-antivirus`, una sola carga de firmas para todos). Cada proyecto entra por **su propia red** (`clam-optalia`, `clam-togalia`…), así el antivirus es compartido pero los proyectos no se ven entre sí. Un proyecto nuevo: añadir su red `clam-<proyecto>` en ese compose y declararla externa en el suyo. Ya no existe `tg_clamav`.
+
+---
+
+## Optalia y cualquier SaaS nuevo
+
+Seguir «Cómo aplicar este documento» (al principio). Optalia: seguridad ALTA, soporte con permiso: NO.
+
+Optalia, ya hecho:
+- ✅ 9/12/2026: Salud lee `/estado-copias/optalia-db.json` (copias en verde).
+- ✅ 12/12/2026: `CLAUDE.md` con la ficha (SaaS · ALTA · soporte con permiso NO) y la línea `@docs/REQUISITOS-SAAS.md`. Desde el 2/1/2027 se llama `AGENTS.md`.
+- ✅ 12/12/2026: Clientes del superadmin con «+ Nuevo cliente» y acciones con varios a la vez.
+- ✅ 12/12/2026: auditoría completa de la sección 1 y todo lo que faltaba:
+  - Tablas (1.8) con el componente común en Clientes, Cobros, Solicitudes (con «+ Nueva solicitud» y crear varios clientes a la vez), Sugerencias, Comunicados (con «Usar como plantilla»), Equipo, Claves de API y Webhooks: selección múltiple, acciones en bloque, archivar, papelera con restaurar y borrado definitivo, «Deshacer», exportar y fichas.
+  - Actividad (1.13) con filtros por quién, tipo, cliente y fechas, y exportar.
+  - Sugerencias (1.7) con captura opcional cifrada y límite de 5 por hora.
+  - IA (1.14) desactivada por defecto en los clientes nuevos; la activa el administrador en Ajustes y queda registrado.
+  - Primeros pasos (1.15) con «Cargar / Borrar datos de ejemplo».
+  - Subidas (1.19) con arrastrar y soltar.
+  - Linter (ESLint) en GitHub Actions, alias `crear-demo` y `generar-secretos`, y `cap_drop: ALL` en producción.
+
+Optalia, pendiente:
+- Stripe: claves (primero `sk_test_`) y webhook en el panel de Stripe (lo aporta Fran).
+- Auditoría de seguridad por un agente distinto antes de lanzar (1.10, seguridad ALTA).
+- Medición (sección 3): ID de Analytics y webhook de n8n; verificar Search Console y enviar el sitemap.
+- ✅ 14/12/2026: Píxel de Meta «optalia web» puesto (llega el `PageView`) y metaetiqueta de verificación del dominio publicada. Falta pulsar «Verificar dominio» en Meta.
+- ✅ 14/12/2026: titular ROMATEL GLOBAL SL (NIF B26573931) en las legales, sin domicilio por decisión de Fran; los datos vacíos ya no salen.
+- WhatsApp y teléfono en `config/sitio.json` (mientras estén vacíos, no se muestran). Textos legales revisados antes de clientes reales.
