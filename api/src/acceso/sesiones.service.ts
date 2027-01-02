@@ -19,25 +19,25 @@ export const DURACION_DIAS = 30;
 const DURACION_PENDIENTE_MIN = 10;
 export const DIAS_DISPOSITIVO = 90;
 
-export const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
+export const sha256 = (texto: string) => createHash('sha256').update(texto).digest('hex');
 export const tokenAleatorio = () => randomBytes(32).toString('base64url');
 
 export function leerCookies(cabecera: string | undefined): Record<string, string> {
-  const r: Record<string, string> = {};
+  const cookies: Record<string, string> = {};
   for (const trozo of (cabecera ?? '').split(';')) {
-    const i = trozo.indexOf('=');
-    if (i > 0) { try { r[trozo.slice(0, i).trim()] = decodeURIComponent(trozo.slice(i + 1).trim()); } catch { /* cookie mal formada */ } }
+    const posicionIgual = trozo.indexOf('=');
+    if (posicionIgual > 0) { try { cookies[trozo.slice(0, posicionIgual).trim()] = decodeURIComponent(trozo.slice(posicionIgual + 1).trim()); } catch { /* cookie mal formada */ } }
   }
-  return r;
+  return cookies;
 }
 
 /** Token CSRF derivado del token de sesión: no hace falta guardarlo y no se puede adivinar sin él. */
 export function tokenCsrf(tokenSesion: string) {
   return createHmac('sha256', process.env.JWT_SECRET!).update('csrf|' + tokenSesion).digest('base64url');
 }
-export function igualesSeguro(a: string, b: string) {
-  const x = Buffer.from(a), y = Buffer.from(b);
-  return x.length === y.length && timingSafeEqual(x, y);
+export function igualesSeguro(primero: string, segundo: string) {
+  const bufferPrimero = Buffer.from(primero), bufferSegundo = Buffer.from(segundo);
+  return bufferPrimero.length === bufferSegundo.length && timingSafeEqual(bufferPrimero, bufferSegundo);
 }
 
 /** ¿La petición viene de la app Android (sin cookies, con cabecera Authorization)? */
@@ -52,10 +52,10 @@ export class Sesiones {
     // Entrar como otra persona dura como mucho 2 horas
     const limite = opciones.suplantadorId ? `now() + interval '2 hours'`
       : fase === 'completa' ? `now() + interval '${DURACION_DIAS} days'` : `now() + interval '${DURACION_PENDIENTE_MIN} minutes'`;
-    const s = await this.baseDatos.una<{ id: string }>(
+    const texto = await this.baseDatos.una<{ id: string }>(
       `insert into sesiones (usuario_id, token_hash, fase, caduca_en, ip, agente, suplantador_id, solo_lectura) values ($1, $2, $3, ${limite}, $4, $5, $6, $7) returning id`,
       [usuarioId, sha256(token), fase, req.ip, String(req.headers['user-agent'] ?? '').slice(0, 200), opciones.suplantadorId ?? null, opciones.soloLectura ?? false]);
-    return { token, id: s!.id };
+    return { token, id: texto!.id };
   }
 
   /** Cierra todas las sesiones de un usuario (menos una, si se indica). */
@@ -66,9 +66,9 @@ export class Sesiones {
   }
 
   async revocar(sesionId: string, usuarioId: string) {
-    const r = await this.baseDatos.consulta(
+    const cookies = await this.baseDatos.consulta(
       'update sesiones set revocada_en = now() where id = $1 and usuario_id = $2 and revocada_en is null returning id', [sesionId, usuarioId]);
-    return r.length > 0;
+    return cookies.length > 0;
   }
 
   /** Pasa una sesión pendiente a otra fase (p. ej. tras verificar el código del autenticador). */
@@ -87,7 +87,7 @@ export class Sesiones {
   }
 
   quitar(res: Response) {
-    for (const c of [COOKIE_SESION, COOKIE_CSRF, COOKIE_ORIGEN]) res.clearCookie(c, { path: '/' });
+    for (const nombreCookie of [COOKIE_SESION, COOKIE_CSRF, COOKIE_ORIGEN]) res.clearCookie(nombreCookie, { path: '/' });
   }
 
   /** Guarda la sesión original (HttpOnly) para poder volver al salir de «entrar como». */
@@ -110,12 +110,12 @@ export class Sesiones {
   }
 
   /** Sale de «entrar como»: cierra la sesión prestada y, en la web, recupera la original. */
-  async salirComo(req: Request, res: Response, ua: UsuarioSesion) {
-    await this.revocar(ua.sesionId, ua.id);
+  async salirComo(req: Request, res: Response, sesionUsuario: UsuarioSesion) {
+    await this.revocar(sesionUsuario.sesionId, sesionUsuario.id);
     const origen = leerCookies(req.headers.cookie)[COOKIE_ORIGEN];
     if (origen) {
       const valida = await this.baseDatos.una(
-        'select 1 from sesiones where token_hash = $1 and usuario_id = $2 and revocada_en is null and caduca_en > now()', [sha256(origen), ua.suplantadorId]);
+        'select 1 from sesiones where token_hash = $1 and usuario_id = $2 and revocada_en is null and caduca_en > now()', [sha256(origen), sesionUsuario.suplantadorId]);
       if (valida) { this.poner(res, req, origen); res.clearCookie(COOKIE_ORIGEN, { path: '/' }); return { ok: true }; }
     }
     this.quitar(res);

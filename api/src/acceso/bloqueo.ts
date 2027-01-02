@@ -4,17 +4,17 @@ import { BaseDatos } from '../bd.service.js';
 // Bloqueos temporales guardados en la BD (sobreviven a reinicios y valen con varios servidores).
 // La clave puede ser 'email:...', 'ip:...', '2fa:<usuario>' u 'olvido:...': así el bloqueo existe aunque la cuenta no exista.
 export const VENTANA_MIN = 15;
-export const LIMITES_ENTRADA = (email: string, ip: string) => [
+export const LIMITES_ENTRADA = (email: string, direccionIp: string) => [
   { clave: `email:${email}`, limite: 5 },
-  { clave: `ip:${ip}`, limite: 30 },
+  { clave: `ip:${direccionIp}`, limite: 30 },
 ];
 
 export const MENSAJE_BLOQUEO = 'Demasiados intentos. Espera 15 minutos e inténtalo de nuevo.';
 
 /** Lanza 429 si alguna de las claves está bloqueada. */
 export async function comprobarBloqueo(baseDatos: BaseDatos, claves: string[]) {
-  const r = await baseDatos.consulta('select 1 from intentos_acceso where clave = any($1) and bloqueado_hasta > now() limit 1', [claves]);
-  if (r.length) throw new HttpException(MENSAJE_BLOQUEO, 429);
+  const resultado = await baseDatos.consulta('select 1 from intentos_acceso where clave = any($1) and bloqueado_hasta > now() limit 1', [claves]);
+  if (resultado.length) throw new HttpException(MENSAJE_BLOQUEO, 429);
 }
 
 export async function anotarFallo(baseDatos: BaseDatos, claves: { clave: string; limite: number }[], minutos = VENTANA_MIN) {

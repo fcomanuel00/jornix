@@ -46,7 +46,7 @@ const SIN_CAMBIO = 'permitirSiDebeCambiar';
 export const PermitirSiDebeCambiar = () => SetMetadata(SIN_CAMBIO, true);
 
 /** Inyecta el usuario de la sesión en el controlador. */
-export const UsuarioActual = createParamDecorator((_d: unknown, ctx: ExecutionContext): UsuarioSesion => ctx.switchToHttp().getRequest().usuario);
+export const UsuarioActual = createParamDecorator((_datos: unknown, ctx: ExecutionContext): UsuarioSesion => ctx.switchToHttp().getRequest().usuario);
 
 const METODOS_SEGUROS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
@@ -77,7 +77,7 @@ export class GuardAcceso implements CanActivate {
       if (!enviado || !igualesSeguro(enviado, tokenCsrf(token))) throw new ForbiddenException('Petición no válida (CSRF)');
     }
 
-    const u = await this.baseDatos.una<{
+    const usuario = await this.baseDatos.una<{
       sesion_id: string; fase: Fase; ultimo_uso: Date; suplantador_id: string | null; sesion_solo_lectura: boolean;
       id: string; empresa_id: string; rol: Rol; activo: boolean; debe_cambiar: boolean;
       estado: string; solo_lectura: boolean; prueba_hasta: string | null; borrada_en: Date | null;
@@ -89,46 +89,46 @@ export class GuardAcceso implements CanActivate {
         where s.token_hash = $1 and s.revocada_en is null and s.caduca_en > now()
           and s.ultimo_uso > now() - make_interval(hours => $2)`,
       [sha256(token), INACTIVIDAD_HORAS]);
-    if (!u || !u.activo) throw new UnauthorizedException('Sesión no válida');
-    const esSuperadmin = u.rol === 'superadmin';
-    if (!esSuperadmin && (u.estado === 'suspendida' || u.borrada_en)) {
+    if (!usuario || !usuario.activo) throw new UnauthorizedException('Sesión no válida');
+    const esSuperadmin = usuario.rol === 'superadmin';
+    if (!esSuperadmin && (usuario.estado === 'suspendida' || usuario.borrada_en)) {
       throw new ForbiddenException('Tu empresa está suspendida. Contacta con soporte.');
     }
 
     // Anota el uso como mucho una vez por minuto
-    if (Date.now() - new Date(u.ultimo_uso).getTime() > 60_000) {
-      await this.baseDatos.consulta('update sesiones set ultimo_uso = now() where id = $1', [u.sesion_id]);
+    if (Date.now() - new Date(usuario.ultimo_uso).getTime() > 60_000) {
+      await this.baseDatos.consulta('update sesiones set ultimo_uso = now() where id = $1', [usuario.sesion_id]);
     }
 
     const permitidas = this.reflector.getAllAndOverride<Fase[]>(FASES, destinos) ?? ['completa'];
-    if (!permitidas.includes(u.fase)) {
-      throw new ForbiddenException(u.fase === 'pendiente_2fa' ? 'Falta el código del autenticador' : 'Debes activar el autenticador para continuar');
+    if (!permitidas.includes(usuario.fase)) {
+      throw new ForbiddenException(usuario.fase === 'pendiente_2fa' ? 'Falta el código del autenticador' : 'Debes activar el autenticador para continuar');
     }
-    if (u.debe_cambiar && !this.reflector.getAllAndOverride<boolean>(SIN_CAMBIO, destinos)) {
+    if (usuario.debe_cambiar && !this.reflector.getAllAndOverride<boolean>(SIN_CAMBIO, destinos)) {
       throw new ForbiddenException('Debes cambiar tu contraseña para continuar');
     }
 
-    peticion.usuario = { id: u.id, empresaId: u.empresa_id, rol: u.rol, sesionId: u.sesion_id, fase: u.fase, suplantadorId: u.suplantador_id } satisfies UsuarioSesion;
+    peticion.usuario = { id: usuario.id, empresaId: usuario.empresa_id, rol: usuario.rol, sesionId: usuario.sesion_id, fase: usuario.fase, suplantadorId: usuario.suplantador_id } satisfies UsuarioSesion;
     peticion.tokenSesion = token;
     const escribe = !METODOS_SEGUROS.has(peticion.method);
 
     // Entrar como otra persona: solo lectura salvo permiso expreso, y nunca se toca la seguridad de esa cuenta
-    if (u.suplantador_id) {
+    if (usuario.suplantador_id) {
       if (this.reflector.getAllAndOverride<boolean>(NO_SUPLANTABLE, destinos)) {
         throw new ForbiddenException('No se puede hacer esto mientras ves la cuenta de otra persona');
       }
       const salir = this.reflector.getAllAndOverride<boolean>(SALIR_COMO, destinos);
       if (escribe && !salir) {
-        if (u.sesion_solo_lectura) throw new ForbiddenException('Estás viendo esta cuenta en solo lectura');
+        if (usuario.sesion_solo_lectura) throw new ForbiddenException('Estás viendo esta cuenta en solo lectura');
         await this.actividad.registrar({
-          tipo: 'accion_como', empresaId: u.empresa_id, usuarioId: u.id, suplantadorId: u.suplantador_id,
+          tipo: 'accion_como', empresaId: usuario.empresa_id, usuarioId: usuario.id, suplantadorId: usuario.suplantador_id,
           detalle: { metodo: peticion.method, ruta: String(peticion.originalUrl ?? '').split('?')[0] }, ip: peticion.ip,
         });
       }
     }
 
     // Cuenta en solo lectura (impago o prueba terminada): se puede consultar, no modificar
-    if (escribe && !esSuperadmin && enSoloLectura({ estado: u.estado, solo_lectura: u.solo_lectura, prueba_hasta: u.prueba_hasta })
+    if (escribe && !esSuperadmin && enSoloLectura({ estado: usuario.estado, solo_lectura: usuario.solo_lectura, prueba_hasta: usuario.prueba_hasta })
         && !this.reflector.getAllAndOverride<boolean>(SIEMPRE_ESCRIBIBLE, destinos)) {
       throw new HttpException('Tu cuenta está en solo lectura. Revisa tu suscripción para volver a modificar datos.', 402);
     }
@@ -136,7 +136,7 @@ export class GuardAcceso implements CanActivate {
     if (this.reflector.getAllAndOverride<boolean>(SOLO_SUPERADMIN, destinos) && !esSuperadmin) {
       throw new NotFoundException('No encontrado'); // la zona de plataforma no se anuncia a nadie más
     }
-    if (this.reflector.getAllAndOverride<boolean>(SOLO_ADMIN, destinos) && u.rol !== 'admin') {
+    if (this.reflector.getAllAndOverride<boolean>(SOLO_ADMIN, destinos) && usuario.rol !== 'admin') {
       throw new ForbiddenException('Solo administradores');
     }
     return true;

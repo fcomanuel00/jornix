@@ -42,148 +42,148 @@ export class SeguridadController {
 
   /** Comprueba un código del autenticador; cada código solo vale una vez. */
   private async codigoCorrecto(usuarioId: string, codigo: string): Promise<boolean> {
-    const u = await this.baseDatos.una('select email, totp_secreto from usuarios where id = $1', [usuarioId]);
-    if (!u?.totp_secreto) return false;
-    const delta = this.totp(this.cifrado.descifrarTexto(u.totp_secreto), u.email).validate({ token: codigo.replace(/\s/g, ''), window: 1 });
+    const usuario = await this.baseDatos.una('select email, totp_secreto from usuarios where id = $1', [usuarioId]);
+    if (!usuario?.totp_secreto) return false;
+    const delta = this.totp(this.cifrado.descifrarTexto(usuario.totp_secreto), usuario.email).validate({ token: codigo.replace(/\s/g, ''), window: 1 });
     if (delta === null) return false;
     const paso = Math.floor(Date.now() / 1000 / PASO) + delta;
-    const r = await this.baseDatos.consulta(
+    const resultado = await this.baseDatos.consulta(
       'update usuarios set totp_ultimo_paso = $2 where id = $1 and (totp_ultimo_paso is null or totp_ultimo_paso < $2) returning id', [usuarioId, paso]);
-    return r.length > 0;
+    return resultado.length > 0;
   }
 
   private async usarCodigoRecuperacion(usuarioId: string, codigo: string): Promise<boolean> {
-    const r = await this.baseDatos.consulta(
+    const resultado = await this.baseDatos.consulta(
       'update codigos_recuperacion set usado_en = now() where usuario_id = $1 and codigo_hash = $2 and usado_en is null returning id',
       [usuarioId, sha256(codigo.trim().toLowerCase())]);
-    return r.length > 0;
+    return resultado.length > 0;
   }
 
   private async generarCodigos(usuarioId: string): Promise<string[]> {
     const codigos = Array.from({ length: CODIGOS_RECUPERACION }, () => {
-      const h = randomBytes(5).toString('hex');
-      return `${h.slice(0, 5)}-${h.slice(5)}`;
+      const codigoRecuperacion = randomBytes(5).toString('hex');
+      return `${codigoRecuperacion.slice(0, 5)}-${codigoRecuperacion.slice(5)}`;
     });
-    await this.baseDatos.transaccion(null, async (c) => {
-      await c.query('delete from codigos_recuperacion where usuario_id = $1', [usuarioId]);
-      for (const cod of codigos) await c.query('insert into codigos_recuperacion (usuario_id, codigo_hash) values ($1, $2)', [usuarioId, sha256(cod)]);
+    await this.baseDatos.transaccion(null, async (conexion) => {
+      await conexion.query('delete from codigos_recuperacion where usuario_id = $1', [usuarioId]);
+      for (const cod of codigos) await conexion.query('insert into codigos_recuperacion (usuario_id, codigo_hash) values ($1, $2)', [usuarioId, sha256(cod)]);
     });
     return codigos;
   }
 
   @Get('2fa')
   @Fases('completa', 'configurar_2fa')
-  async estado(@UsuarioActual() ua: UsuarioSesion) {
-    const u = await this.baseDatos.una('select totp_activo from usuarios where id = $1', [ua.id]);
-    const restantes = await this.baseDatos.una('select count(*)::int as n from codigos_recuperacion where usuario_id = $1 and usado_en is null', [ua.id]);
-    return { activo: u.totp_activo, obligatorio: ua.rol !== 'empleado', codigosRestantes: restantes.n };
+  async estado(@UsuarioActual() sesionUsuario: UsuarioSesion) {
+    const usuario = await this.baseDatos.una('select totp_activo from usuarios where id = $1', [sesionUsuario.id]);
+    const restantes = await this.baseDatos.una('select count(*)::int as n from codigos_recuperacion where usuario_id = $1 and usado_en is null', [sesionUsuario.id]);
+    return { activo: usuario.totp_activo, obligatorio: sesionUsuario.rol !== 'empleado', codigosRestantes: restantes.n };
   }
 
   @Post('2fa/preparar')
   @HttpCode(200)
   @Fases('completa', 'configurar_2fa')
-  async preparar(@UsuarioActual() ua: UsuarioSesion) {
-    const u = await this.baseDatos.una('select email, totp_activo from usuarios where id = $1', [ua.id]);
-    if (u.totp_activo) throw new ConflictException('El autenticador ya está activado');
+  async preparar(@UsuarioActual() sesionUsuario: UsuarioSesion) {
+    const usuario = await this.baseDatos.una('select email, totp_activo from usuarios where id = $1', [sesionUsuario.id]);
+    if (usuario.totp_activo) throw new ConflictException('El autenticador ya está activado');
     const secreto = new OTPAuth.Secret({ size: 20 }).base32;
-    await this.baseDatos.consulta('update usuarios set totp_secreto = $2 where id = $1', [ua.id, this.cifrado.cifrar(secreto)]);
-    const uri = this.totp(secreto, u.email).toString();
+    await this.baseDatos.consulta('update usuarios set totp_secreto = $2 where id = $1', [sesionUsuario.id, this.cifrado.cifrar(secreto)]);
+    const uri = this.totp(secreto, usuario.email).toString();
     return { secreto, uri, qr: await QRCode.toDataURL(uri, { margin: 1, width: 240 }) };
   }
 
   @Post('2fa/activar')
   @HttpCode(200)
   @Fases('completa', 'configurar_2fa')
-  async activar(@UsuarioActual() ua: UsuarioSesion, @Body() dto: CodigoDto) {
-    const claves = [{ clave: `2fa:${ua.id}`, limite: 5 }];
-    await comprobarBloqueo(this.baseDatos, claves.map((c) => c.clave));
-    const u = await this.baseDatos.una('select totp_activo, totp_secreto from usuarios where id = $1', [ua.id]);
-    if (u.totp_activo) throw new ConflictException('El autenticador ya está activado');
-    if (!u.totp_secreto) throw new BadRequestException('Primero genera el código QR');
-    if (!(await this.codigoCorrecto(ua.id, dto.codigo))) { await anotarFallo(this.baseDatos, claves); throw new BadRequestException('El código no es correcto'); }
+  async activar(@UsuarioActual() sesionUsuario: UsuarioSesion, @Body() dto: CodigoDto) {
+    const claves = [{ clave: `2fa:${sesionUsuario.id}`, limite: 5 }];
+    await comprobarBloqueo(this.baseDatos, claves.map((conexion) => conexion.clave));
+    const usuario = await this.baseDatos.una('select totp_activo, totp_secreto from usuarios where id = $1', [sesionUsuario.id]);
+    if (usuario.totp_activo) throw new ConflictException('El autenticador ya está activado');
+    if (!usuario.totp_secreto) throw new BadRequestException('Primero genera el código QR');
+    if (!(await this.codigoCorrecto(sesionUsuario.id, dto.codigo))) { await anotarFallo(this.baseDatos, claves); throw new BadRequestException('El código no es correcto'); }
     await limpiarFallos(this.baseDatos, claves[0].clave);
-    await this.baseDatos.consulta('update usuarios set totp_activo = true where id = $1', [ua.id]);
-    if (ua.fase === 'configurar_2fa') await this.sesiones.cambiarFase(ua.sesionId, 'completa');
+    await this.baseDatos.consulta('update usuarios set totp_activo = true where id = $1', [sesionUsuario.id]);
+    if (sesionUsuario.fase === 'configurar_2fa') await this.sesiones.cambiarFase(sesionUsuario.sesionId, 'completa');
     // Las demás sesiones abiertas se cierran: a partir de ahora todas pasan por el autenticador
-    await this.sesiones.revocarTodas(ua.id, ua.sesionId);
-    return { codigosRecuperacion: await this.generarCodigos(ua.id) };
+    await this.sesiones.revocarTodas(sesionUsuario.id, sesionUsuario.sesionId);
+    return { codigosRecuperacion: await this.generarCodigos(sesionUsuario.id) };
   }
 
   @Post('2fa/verificar')
   @HttpCode(200)
   @Fases('pendiente_2fa')
-  async verificar(@UsuarioActual() ua: UsuarioSesion, @Body() dto: VerificarDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+  async verificar(@UsuarioActual() sesionUsuario: UsuarioSesion, @Body() dto: VerificarDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
     if (!dto.codigo && !dto.codigoRecuperacion) throw new BadRequestException('Escribe el código del autenticador');
-    const claves = [{ clave: `2fa:${ua.id}`, limite: 5 }];
-    await comprobarBloqueo(this.baseDatos, claves.map((c) => c.clave));
-    const bien = dto.codigo ? await this.codigoCorrecto(ua.id, dto.codigo) : await this.usarCodigoRecuperacion(ua.id, dto.codigoRecuperacion!);
+    const claves = [{ clave: `2fa:${sesionUsuario.id}`, limite: 5 }];
+    await comprobarBloqueo(this.baseDatos, claves.map((conexion) => conexion.clave));
+    const bien = dto.codigo ? await this.codigoCorrecto(sesionUsuario.id, dto.codigo) : await this.usarCodigoRecuperacion(sesionUsuario.id, dto.codigoRecuperacion!);
     if (!bien) { await anotarFallo(this.baseDatos, claves); throw new BadRequestException('El código no es correcto'); }
     await limpiarFallos(this.baseDatos, claves[0].clave);
-    await this.sesiones.cambiarFase(ua.sesionId, 'completa');
+    await this.sesiones.cambiarFase(sesionUsuario.sesionId, 'completa');
 
     let dispositivo: string | undefined;
     if (dto.confiar) {
       dispositivo = tokenAleatorio();
       await this.baseDatos.consulta(
         `insert into dispositivos_confianza (usuario_id, token_hash, agente, caduca_en) values ($1, $2, $3, now() + make_interval(days => $4))`,
-        [ua.id, sha256(dispositivo), String(req.headers['user-agent'] ?? '').slice(0, 200), DIAS_DISPOSITIVO]);
+        [sesionUsuario.id, sha256(dispositivo), String(req.headers['user-agent'] ?? '').slice(0, 200), DIAS_DISPOSITIVO]);
       res.cookie(COOKIE_DISPOSITIVO, dispositivo, {
         httpOnly: true, sameSite: 'strict', secure: req.secure || process.env.COOKIE_SEGURA === 'true', path: '/', maxAge: DIAS_DISPOSITIVO * 86400_000,
       });
     }
-    const restantes = await this.baseDatos.una('select count(*)::int as n from codigos_recuperacion where usuario_id = $1 and usado_en is null', [ua.id]);
+    const restantes = await this.baseDatos.una('select count(*)::int as n from codigos_recuperacion where usuario_id = $1 and usado_en is null', [sesionUsuario.id]);
     return { fase: 'completa', codigosRestantes: restantes.n, ...(esClienteApp(req) && dispositivo ? { dispositivo } : {}) };
   }
 
-  private async confirmarIdentidad(ua: UsuarioSesion, dto: ConfirmarDto) {
-    const claves = [{ clave: `2fa:${ua.id}`, limite: 5 }];
-    await comprobarBloqueo(this.baseDatos, claves.map((c) => c.clave));
-    const u = await this.baseDatos.una('select hash_contrasena, totp_activo from usuarios where id = $1', [ua.id]);
-    if (!u.totp_activo) throw new BadRequestException('El autenticador no está activado');
-    const bien = (await comprobarContrasena(u.hash_contrasena, dto.contrasena)).correcta && (await this.codigoCorrecto(ua.id, dto.codigo));
+  private async confirmarIdentidad(sesionUsuario: UsuarioSesion, dto: ConfirmarDto) {
+    const claves = [{ clave: `2fa:${sesionUsuario.id}`, limite: 5 }];
+    await comprobarBloqueo(this.baseDatos, claves.map((conexion) => conexion.clave));
+    const usuario = await this.baseDatos.una('select hash_contrasena, totp_activo from usuarios where id = $1', [sesionUsuario.id]);
+    if (!usuario.totp_activo) throw new BadRequestException('El autenticador no está activado');
+    const bien = (await comprobarContrasena(usuario.hash_contrasena, dto.contrasena)).correcta && (await this.codigoCorrecto(sesionUsuario.id, dto.codigo));
     if (!bien) { await anotarFallo(this.baseDatos, claves); throw new BadRequestException('La contraseña o el código no son correctos'); }
     await limpiarFallos(this.baseDatos, claves[0].clave);
   }
 
   @Post('2fa/desactivar')
   @HttpCode(200)
-  async desactivar(@UsuarioActual() ua: UsuarioSesion, @Body() dto: ConfirmarDto) {
-    if (ua.rol !== 'empleado') throw new ForbiddenException('Los administradores deben usar siempre el autenticador');
-    await this.confirmarIdentidad(ua, dto);
-    await this.baseDatos.transaccion(null, async (c) => {
-      await c.query('update usuarios set totp_activo = false, totp_secreto = null, totp_ultimo_paso = null where id = $1', [ua.id]);
-      await c.query('delete from codigos_recuperacion where usuario_id = $1', [ua.id]);
-      await c.query('delete from dispositivos_confianza where usuario_id = $1', [ua.id]);
+  async desactivar(@UsuarioActual() sesionUsuario: UsuarioSesion, @Body() dto: ConfirmarDto) {
+    if (sesionUsuario.rol !== 'empleado') throw new ForbiddenException('Los administradores deben usar siempre el autenticador');
+    await this.confirmarIdentidad(sesionUsuario, dto);
+    await this.baseDatos.transaccion(null, async (conexion) => {
+      await conexion.query('update usuarios set totp_activo = false, totp_secreto = null, totp_ultimo_paso = null where id = $1', [sesionUsuario.id]);
+      await conexion.query('delete from codigos_recuperacion where usuario_id = $1', [sesionUsuario.id]);
+      await conexion.query('delete from dispositivos_confianza where usuario_id = $1', [sesionUsuario.id]);
     });
     return { ok: true };
   }
 
   @Post('2fa/codigos')
   @HttpCode(200)
-  async nuevosCodigos(@UsuarioActual() ua: UsuarioSesion, @Body() dto: ConfirmarDto) {
-    await this.confirmarIdentidad(ua, dto);
-    return { codigosRecuperacion: await this.generarCodigos(ua.id) };
+  async nuevosCodigos(@UsuarioActual() sesionUsuario: UsuarioSesion, @Body() dto: ConfirmarDto) {
+    await this.confirmarIdentidad(sesionUsuario, dto);
+    return { codigosRecuperacion: await this.generarCodigos(sesionUsuario.id) };
   }
 
   // ─── Mis sesiones ───
 
   @Get('sesiones')
-  async misSesiones(@UsuarioActual() ua: UsuarioSesion) {
+  async misSesiones(@UsuarioActual() sesionUsuario: UsuarioSesion) {
     const filas = await this.baseDatos.consulta(
       `select id, creada_en, ultimo_uso, ip, agente from sesiones
-        where usuario_id = $1 and fase = 'completa' and revocada_en is null and caduca_en > now() order by ultimo_uso desc`, [ua.id]);
-    return filas.map((s) => ({ ...s, actual: s.id === ua.sesionId }));
+        where usuario_id = $1 and fase = 'completa' and revocada_en is null and caduca_en > now() order by ultimo_uso desc`, [sesionUsuario.id]);
+    return filas.map((sesion) => ({ ...sesion, actual: sesion.id === sesionUsuario.sesionId }));
   }
 
   @Delete('sesiones/:id')
-  async cerrarSesion(@UsuarioActual() ua: UsuarioSesion, @Param('id', ParseUUIDPipe) id: string) {
-    if (!(await this.sesiones.revocar(id, ua.id))) throw new NotFoundException('Sesión no encontrada');
+  async cerrarSesion(@UsuarioActual() sesionUsuario: UsuarioSesion, @Param('id', ParseUUIDPipe) id: string) {
+    if (!(await this.sesiones.revocar(id, sesionUsuario.id))) throw new NotFoundException('Sesión no encontrada');
     return { ok: true };
   }
 
   @Delete('sesiones')
-  async cerrarOtras(@UsuarioActual() ua: UsuarioSesion) {
-    await this.sesiones.revocarTodas(ua.id, ua.sesionId);
+  async cerrarOtras(@UsuarioActual() sesionUsuario: UsuarioSesion) {
+    await this.sesiones.revocarTodas(sesionUsuario.id, sesionUsuario.sesionId);
     return { ok: true };
   }
 }
