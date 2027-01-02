@@ -9,6 +9,6 @@ async function iniciar() {
 }
 
 export default async function manejador(req, res) {
-  aplicacion ??= iniciar().catch((e) => { aplicacion = undefined; throw e; });
+  aplicacion ??= iniciar().catch((error) => { aplicacion = undefined; throw error; });
   return (await aplicacion)(req, res);
 }
