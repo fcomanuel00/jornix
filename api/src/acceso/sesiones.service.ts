@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Request, Response } from 'express';
 import { Actividad } from '../actividad.service.js';
-import { Bd } from '../bd.service.js';
+import { BaseDatos } from '../bd.service.js';
 import type { UsuarioSesion } from './acceso.guard.js';
 
 export type Fase = 'completa' | 'pendiente_2fa' | 'configurar_2fa';
@@ -45,14 +45,14 @@ export const esClienteApp = (req: Request) => req.headers['x-cliente'] === 'app'
 
 @Injectable()
 export class Sesiones {
-  constructor(private readonly bd: Bd, private readonly actividad: Actividad) {}
+  constructor(private readonly baseDatos: BaseDatos, private readonly actividad: Actividad) {}
 
   async crear(usuarioId: string, fase: Fase, req: Request, opciones: { suplantadorId?: string; soloLectura?: boolean } = {}) {
     const token = tokenAleatorio();
     // Entrar como otra persona dura como mucho 2 horas
     const limite = opciones.suplantadorId ? `now() + interval '2 hours'`
       : fase === 'completa' ? `now() + interval '${DURACION_DIAS} days'` : `now() + interval '${DURACION_PENDIENTE_MIN} minutes'`;
-    const s = await this.bd.una<{ id: string }>(
+    const s = await this.baseDatos.una<{ id: string }>(
       `insert into sesiones (usuario_id, token_hash, fase, caduca_en, ip, agente, suplantador_id, solo_lectura) values ($1, $2, $3, ${limite}, $4, $5, $6, $7) returning id`,
       [usuarioId, sha256(token), fase, req.ip, String(req.headers['user-agent'] ?? '').slice(0, 200), opciones.suplantadorId ?? null, opciones.soloLectura ?? false]);
     return { token, id: s!.id };
@@ -60,20 +60,20 @@ export class Sesiones {
 
   /** Cierra todas las sesiones de un usuario (menos una, si se indica). */
   async revocarTodas(usuarioId: string, excepto?: string) {
-    await this.bd.consulta(
+    await this.baseDatos.consulta(
       'update sesiones set revocada_en = now() where usuario_id = $1 and revocada_en is null and ($2::uuid is null or id <> $2)',
       [usuarioId, excepto ?? null]);
   }
 
   async revocar(sesionId: string, usuarioId: string) {
-    const r = await this.bd.consulta(
+    const r = await this.baseDatos.consulta(
       'update sesiones set revocada_en = now() where id = $1 and usuario_id = $2 and revocada_en is null returning id', [sesionId, usuarioId]);
     return r.length > 0;
   }
 
   /** Pasa una sesión pendiente a otra fase (p. ej. tras verificar el código del autenticador). */
   async cambiarFase(sesionId: string, fase: Fase) {
-    await this.bd.consulta(
+    await this.baseDatos.consulta(
       `update sesiones set fase = $2, caduca_en = case when $2 = 'completa' then now() + interval '${DURACION_DIAS} days' else caduca_en end where id = $1`,
       [sesionId, fase]);
   }
@@ -114,7 +114,7 @@ export class Sesiones {
     await this.revocar(ua.sesionId, ua.id);
     const origen = leerCookies(req.headers.cookie)[COOKIE_ORIGEN];
     if (origen) {
-      const valida = await this.bd.una(
+      const valida = await this.baseDatos.una(
         'select 1 from sesiones where token_hash = $1 and usuario_id = $2 and revocada_en is null and caduca_en > now()', [sha256(origen), ua.suplantadorId]);
       if (valida) { this.poner(res, req, origen); res.clearCookie(COOKIE_ORIGEN, { path: '/' }); return { ok: true }; }
     }

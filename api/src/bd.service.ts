@@ -1,20 +1,20 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import pg from 'pg';
+import paquetePg from 'pg';
 import { readdir, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // numeric → número y date → 'AAAA-MM-DD' (sin desfases de zona horaria)
-pg.types.setTypeParser(1700, (v) => (v === null ? null : Number(v)));
-pg.types.setTypeParser(1082, (v) => v);
+paquetePg.types.setTypeParser(1700, (v) => (v === null ? null : Number(v)));
+paquetePg.types.setTypeParser(1082, (v) => v);
 
 const CARPETA_MIGRACIONES = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'migraciones');
 
 /** Acceso a PostgreSQL: consultas parametrizadas, transacciones y migraciones al arrancar. */
 @Injectable()
-export class Bd implements OnModuleInit, OnModuleDestroy {
+export class BaseDatos implements OnModuleInit, OnModuleDestroy {
   private readonly log = new Logger('Bd');
-  readonly pool = new pg.Pool({
+  readonly pool = new paquetePg.Pool({
     connectionString: process.env.DATABASE_URL,
     max: Number(process.env.BD_MAX_CONEXIONES ?? 10),
     ssl: process.env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
@@ -38,7 +38,7 @@ export class Bd implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Transacción; fija app.usuario_id para que la auditoría sepa quién hace el cambio. */
-  async transaccion<T>(usuarioId: string | null, fn: (c: pg.PoolClient) => Promise<T>): Promise<T> {
+  async transaccion<T>(usuarioId: string | null, fn: (c: paquetePg.PoolClient) => Promise<T>): Promise<T> {
     const c = await this.pool.connect();
     try {
       await c.query('begin');

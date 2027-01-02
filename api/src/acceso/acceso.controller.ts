@@ -2,7 +2,7 @@ import { BadRequestException, Body, ConflictException, Controller, ForbiddenExce
 import { Equals, IsEmail, IsIn, IsOptional, IsString, Length, MaxLength, MinLength } from 'class-validator';
 import type { Request, Response } from 'express';
 import { Actividad } from '../actividad.service.js';
-import { Bd } from '../bd.service.js';
+import { BaseDatos } from '../bd.service.js';
 import { DIAS_PRUEBA, enSoloLectura, limiteUsuarios } from '../config/planes.js';
 import { Correos, urlWeb } from '../correo.service.js';
 import { Fases, NoSuplantable, Publica, PermitirSiDebeCambiar, SalirComo, SiempreEscribible, type UsuarioSesion, UsuarioActual } from './acceso.guard.js';
@@ -58,7 +58,7 @@ export const VERSION_CONDICIONES = '2026-12';
 
 @Controller()
 export class AccesoController {
-  constructor(private readonly bd: Bd, private readonly sesiones: Sesiones, private readonly correos: Correos, private readonly actividad: Actividad) {}
+  constructor(private readonly baseDatos: BaseDatos, private readonly sesiones: Sesiones, private readonly correos: Correos, private readonly actividad: Actividad) {}
 
   /** Superadmin y administradores deben usar autenticador; los empleados, solo si lo activan. */
   private faseTrasContrasena(u: { rol: string; totp_activo: boolean }, dispositivoDeConfianza: boolean): Fase {
@@ -78,7 +78,7 @@ export class AccesoController {
   async registro(@Body() dto: RegistroDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
     const email = dto.email.trim().toLowerCase();
     const hash = await cifrarContrasena(dto.contrasena);
-    const usuario = await this.bd.transaccion(null, async (c) => {
+    const usuario = await this.baseDatos.transaccion(null, async (c) => {
       const existe = await c.query('select 1 from usuarios where lower(email) = $1', [email]);
       if (existe.rowCount) throw new ConflictException('Ese email ya está registrado');
       let empresaId: string, rol: string;
@@ -117,8 +117,8 @@ export class AccesoController {
     const email = dto.email.trim().toLowerCase();
     const ip = String(req.ip);
     const limites = LIMITES_ENTRADA(email, ip);
-    await comprobarBloqueo(this.bd, limites.map((l) => l.clave));
-    const u = await this.bd.una(
+    await comprobarBloqueo(this.baseDatos, limites.map((l) => l.clave));
+    const u = await this.baseDatos.una(
       `select u.id, u.empresa_id, u.hash_contrasena, u.activo, u.rol, u.totp_activo, u.debe_cambiar_contrasena, (e.estado = 'suspendida' or e.borrada_en is not null) as empresa_bloqueada
          from usuarios u join empresas e on e.id = u.empresa_id where lower(u.email) = $1`, [email]);
     let correcta = false;
@@ -126,19 +126,19 @@ export class AccesoController {
       const r = await comprobarContrasena(u.hash_contrasena, dto.contrasena);
       correcta = r.correcta;
       // Hash antiguo (bcrypt) o con parámetros viejos: se renueva con Argon2id sin que el usuario note nada
-      if (r.renovar) await this.bd.consulta('update usuarios set hash_contrasena = $2 where id = $1', [u.id, await cifrarContrasena(dto.contrasena)]);
+      if (r.renovar) await this.baseDatos.consulta('update usuarios set hash_contrasena = $2 where id = $1', [u.id, await cifrarContrasena(dto.contrasena)]);
     } else {
       await gastarTiempo(dto.contrasena); // mismo coste que con cuenta real: no se distingue si el email existe
     }
-    if (!correcta) { await anotarFallo(this.bd, limites); throw new UnauthorizedException('Email o contraseña incorrectos'); }
+    if (!correcta) { await anotarFallo(this.baseDatos, limites); throw new UnauthorizedException('Email o contraseña incorrectos'); }
     if (!u.activo) throw new UnauthorizedException('Tu usuario está desactivado. Habla con tu empresa.');
     if (u.empresa_bloqueada && u.rol !== 'superadmin') throw new UnauthorizedException('Tu empresa está suspendida. Contacta con soporte.');
-    await limpiarFallos(this.bd, `email:${email}`);
+    await limpiarFallos(this.baseDatos, `email:${email}`);
     await this.actividad.registrar({ tipo: 'acceso', empresaId: u.empresa_id, usuarioId: u.id, ip });
 
     // Contraseña anterior a la norma de 12 caracteres: obliga a cambiarla antes de seguir
     if (dto.contrasena.length < LARGO_MINIMO && !u.debe_cambiar_contrasena) {
-      await this.bd.consulta('update usuarios set debe_cambiar_contrasena = true where id = $1', [u.id]);
+      await this.baseDatos.consulta('update usuarios set debe_cambiar_contrasena = true where id = $1', [u.id]);
       u.debe_cambiar_contrasena = true;
     }
 
@@ -146,7 +146,7 @@ export class AccesoController {
     let confianza = false;
     const tokenDispositivo = leerCookies(req.headers.cookie)[COOKIE_DISPOSITIVO] ?? dto.dispositivo;
     if (u.totp_activo && tokenDispositivo) {
-      const d = await this.bd.una('select 1 from dispositivos_confianza where usuario_id = $1 and token_hash = $2 and caduca_en > now()', [u.id, sha256(tokenDispositivo)]);
+      const d = await this.baseDatos.una('select 1 from dispositivos_confianza where usuario_id = $1 and token_hash = $2 and caduca_en > now()', [u.id, sha256(tokenDispositivo)]);
       confianza = !!d;
     }
     return this.iniciar(req, res, u, confianza);
@@ -179,13 +179,13 @@ export class AccesoController {
   async olvido(@Body() dto: OlvidoDto, @Req() req: Request) {
     const email = dto.email.trim().toLowerCase();
     const limites = [{ clave: `olvido:${email}`, limite: 3 }, { clave: `olvido-ip:${req.ip}`, limite: 20 }];
-    await comprobarBloqueo(this.bd, limites.map((l) => l.clave));
-    await anotarFallo(this.bd, limites, 60); // máximo 3 solicitudes por email y hora
-    const u = await this.bd.una('select id, nombre_completo from usuarios where lower(email) = $1 and activo', [email]);
+    await comprobarBloqueo(this.baseDatos, limites.map((l) => l.clave));
+    await anotarFallo(this.baseDatos, limites, 60); // máximo 3 solicitudes por email y hora
+    const u = await this.baseDatos.una('select id, nombre_completo from usuarios where lower(email) = $1 and activo', [email]);
     if (u) {
       const token = tokenAleatorio();
-      await this.bd.consulta('update restablecimientos set usado_en = now() where usuario_id = $1 and usado_en is null', [u.id]);
-      await this.bd.consulta(
+      await this.baseDatos.consulta('update restablecimientos set usado_en = now() where usuario_id = $1 and usado_en is null', [u.id]);
+      await this.baseDatos.consulta(
         `insert into restablecimientos (usuario_id, token_hash, caduca_en) values ($1, $2, now() + make_interval(hours => $3))`,
         [u.id, sha256(token), RESTABLECER_HORAS]);
       await this.correos.enviar({
@@ -202,9 +202,9 @@ export class AccesoController {
   @Post('acceso/restablecer')
   async restablecer(@Body() dto: RestablecerDto, @Req() req: Request) {
     const clave = [{ clave: `restablecer-ip:${req.ip}`, limite: 10 }];
-    await comprobarBloqueo(this.bd, clave.map((l) => l.clave));
+    await comprobarBloqueo(this.baseDatos, clave.map((l) => l.clave));
     const hash = await cifrarContrasena(dto.contrasenaNueva);
-    const usuario = await this.bd.transaccion(null, async (c) => {
+    const usuario = await this.baseDatos.transaccion(null, async (c) => {
       const r = await c.query(
         `update restablecimientos set usado_en = now() where token_hash = $1 and usado_en is null and caduca_en > now() returning usuario_id`,
         [sha256(dto.token)]);
@@ -215,14 +215,14 @@ export class AccesoController {
       await c.query('update sesiones set revocada_en = now() where usuario_id = $1 and revocada_en is null', [id]);
       return u.rows[0] as { id: string; email: string };
     });
-    if (!usuario) { await anotarFallo(this.bd, clave); throw new BadRequestException('El enlace no es válido o ha caducado. Pide uno nuevo.'); }
-    await limpiarFallos(this.bd, `email:${usuario.email.toLowerCase()}`);
+    if (!usuario) { await anotarFallo(this.baseDatos, clave); throw new BadRequestException('El enlace no es válido o ha caducado. Pide uno nuevo.'); }
+    await limpiarFallos(this.baseDatos, `email:${usuario.email.toLowerCase()}`);
     return { ok: true };
   }
 
   /** Nombre de quien está dentro de esta cuenta (para el banner «Estás viendo como…»). */
   private async nombreSuplantador(ua: UsuarioSesion) {
-    const r = await this.bd.una('select nombre_completo from usuarios where id = $1', [ua.suplantadorId]);
+    const r = await this.baseDatos.una('select nombre_completo from usuarios where id = $1', [ua.suplantadorId]);
     return { nombre: r?.nombre_completo ?? '' };
   }
 
@@ -230,10 +230,10 @@ export class AccesoController {
   @Fases('completa', 'pendiente_2fa', 'configurar_2fa')
   @PermitirSiDebeCambiar()
   async yo(@UsuarioActual() ua: UsuarioSesion) {
-    const u = await this.bd.una(`select ${CAMPOS_USUARIO}, debe_cambiar_contrasena from usuarios where id = $1`, [ua.id]);
+    const u = await this.baseDatos.una(`select ${CAMPOS_USUARIO}, debe_cambiar_contrasena from usuarios where id = $1`, [ua.id]);
     const { debe_cambiar_contrasena: debeCambiar, ...usuario } = u;
     if (ua.fase !== 'completa') return { fase: ua.fase, debeCambiarContrasena: debeCambiar, usuario: { email: usuario.email, rol: usuario.rol } };
-    const e = await this.bd.una(`select ${CAMPOS_EMPRESA} from empresas where id = $1`, [ua.empresaId]);
+    const e = await this.baseDatos.una(`select ${CAMPOS_EMPRESA} from empresas where id = $1`, [ua.empresaId]);
     const empresa = { ...e, solo_lectura_efectiva: enSoloLectura(e) };
     return { fase: ua.fase, debeCambiarContrasena: debeCambiar, usuario, empresa, suplantador: ua.suplantadorId ? await this.nombreSuplantador(ua) : null };
   }
@@ -244,16 +244,16 @@ export class AccesoController {
   @NoSuplantable()
   async actualizarYo(@UsuarioActual() ua: UsuarioSesion, @Body() dto: ActualizarYoDto) {
     if (dto.contrasenaNueva) {
-      const u = await this.bd.una('select hash_contrasena from usuarios where id = $1', [ua.id]);
+      const u = await this.baseDatos.una('select hash_contrasena from usuarios where id = $1', [ua.id]);
       if (!dto.contrasenaActual || !(await comprobarContrasena(u.hash_contrasena, dto.contrasenaActual)).correcta) {
         throw new BadRequestException('La contraseña actual no es correcta');
       }
       const hash = await cifrarContrasena(dto.contrasenaNueva);
-      await this.bd.consulta('update usuarios set hash_contrasena = $2, debe_cambiar_contrasena = false where id = $1', [ua.id, hash]);
+      await this.baseDatos.consulta('update usuarios set hash_contrasena = $2, debe_cambiar_contrasena = false where id = $1', [ua.id, hash]);
       // Cambiar la contraseña cierra todas las demás sesiones; esta sigue abierta
       await this.sesiones.revocarTodas(ua.id, ua.sesionId);
     }
-    const usuario = await this.bd.una(
+    const usuario = await this.baseDatos.una(
       `update usuarios set nombre_completo = coalesce($2, nombre_completo), dni = coalesce($3, dni) where id = $1 returning ${CAMPOS_USUARIO}`,
       [ua.id, dto.nombreCompleto?.trim(), dto.dni?.trim()]);
     return { usuario, contrasenaCambiada: !!dto.contrasenaNueva };

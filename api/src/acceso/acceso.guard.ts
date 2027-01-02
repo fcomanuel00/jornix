@@ -4,7 +4,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Actividad } from '../actividad.service.js';
-import { Bd } from '../bd.service.js';
+import { BaseDatos } from '../bd.service.js';
 import { enSoloLectura } from '../config/planes.js';
 import { COOKIE_SESION, type Fase, igualesSeguro, INACTIVIDAD_HORAS, leerCookies, sha256, tokenCsrf } from './sesiones.service.js';
 
@@ -58,7 +58,7 @@ const METODOS_SEGUROS = new Set(['GET', 'HEAD', 'OPTIONS']);
  */
 @Injectable()
 export class GuardAcceso implements CanActivate {
-  constructor(private readonly bd: Bd, private readonly reflector: Reflector, private readonly actividad: Actividad) {}
+  constructor(private readonly baseDatos: BaseDatos, private readonly reflector: Reflector, private readonly actividad: Actividad) {}
 
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
     const destinos = [ctx.getHandler(), ctx.getClass()];
@@ -77,7 +77,7 @@ export class GuardAcceso implements CanActivate {
       if (!enviado || !igualesSeguro(enviado, tokenCsrf(token))) throw new ForbiddenException('Petición no válida (CSRF)');
     }
 
-    const u = await this.bd.una<{
+    const u = await this.baseDatos.una<{
       sesion_id: string; fase: Fase; ultimo_uso: Date; suplantador_id: string | null; sesion_solo_lectura: boolean;
       id: string; empresa_id: string; rol: Rol; activo: boolean; debe_cambiar: boolean;
       estado: string; solo_lectura: boolean; prueba_hasta: string | null; borrada_en: Date | null;
@@ -97,7 +97,7 @@ export class GuardAcceso implements CanActivate {
 
     // Anota el uso como mucho una vez por minuto
     if (Date.now() - new Date(u.ultimo_uso).getTime() > 60_000) {
-      await this.bd.consulta('update sesiones set ultimo_uso = now() where id = $1', [u.sesion_id]);
+      await this.baseDatos.consulta('update sesiones set ultimo_uso = now() where id = $1', [u.sesion_id]);
     }
 
     const permitidas = this.reflector.getAllAndOverride<Fase[]>(FASES, destinos) ?? ['completa'];

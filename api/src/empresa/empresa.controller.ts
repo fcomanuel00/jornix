@@ -3,7 +3,7 @@ import type { Request, Response } from 'express';
 import { randomBytes } from 'node:crypto';
 import { IsBoolean, IsEmail, IsIn, IsInt, IsNumber, IsOptional, IsString, Length, Max, MaxLength, Min, MinLength } from 'class-validator';
 import { Actividad } from '../actividad.service.js';
-import { Bd } from '../bd.service.js';
+import { BaseDatos } from '../bd.service.js';
 import { enSoloLectura, limiteUsuarios, PLANES } from '../config/planes.js';
 import { Correos, urlWeb } from '../correo.service.js';
 import { Sesiones } from '../acceso/sesiones.service.js';
@@ -40,12 +40,12 @@ class InvitacionDto {
 
 @Controller()
 export class EmpresaController {
-  constructor(private readonly bd: Bd, private readonly sesiones: Sesiones, private readonly correos: Correos, private readonly actividad: Actividad) {}
+  constructor(private readonly baseDatos: BaseDatos, private readonly sesiones: Sesiones, private readonly correos: Correos, private readonly actividad: Actividad) {}
 
   @Patch('empresa')
   @SoloAdmin()
   actualizar(@UsuarioActual() ua: UsuarioSesion, @Body() dto: ActualizarEmpresaDto) {
-    return this.bd.una(
+    return this.baseDatos.una(
       `update empresas set nombre = coalesce($2, nombre), cif = coalesce($3, cif),
          horas_diarias = coalesce($4, horas_diarias), dias_vacaciones = coalesce($5, dias_vacaciones)
        where id = $1 returning ${CAMPOS_EMPRESA}`,
@@ -56,13 +56,13 @@ export class EmpresaController {
   usuarios(@UsuarioActual() ua: UsuarioSesion) {
     // El empleado solo ve nombre y rol de sus compañeros; el admin ve todo
     const campos = ua.rol === 'admin' ? CAMPOS_USUARIO : 'id, nombre_completo, rol, activo';
-    return this.bd.consulta(`select ${campos} from usuarios where empresa_id = $1 order by nombre_completo`, [ua.empresaId]);
+    return this.baseDatos.consulta(`select ${campos} from usuarios where empresa_id = $1 order by nombre_completo`, [ua.empresaId]);
   }
 
   @Patch('usuarios/:id')
   @SoloAdmin()
   async actualizarUsuario(@UsuarioActual() ua: UsuarioSesion, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ActualizarUsuarioDto) {
-    const destino = await this.bd.una('select id, rol from usuarios where id = $1 and empresa_id = $2', [id, ua.empresaId]);
+    const destino = await this.baseDatos.una('select id, rol from usuarios where id = $1 and empresa_id = $2', [id, ua.empresaId]);
     if (!destino) throw new NotFoundException('Usuario no encontrado');
     if (id === ua.id && (dto.rol === 'empleado' || dto.activo === false)) {
       throw new BadRequestException('No puedes quitarte el rol de administrador ni desactivarte a ti mismo');
@@ -70,7 +70,7 @@ export class EmpresaController {
     const hash = dto.contrasena ? await cifrarContrasena(dto.contrasena) : null;
     // Cambiar contraseña, rol, desactivar o quitar el autenticador cierra sus sesiones abiertas al momento
     const revocar = !!hash || dto.activo === false || dto.restablecer_2fa || (dto.rol && dto.rol !== destino.rol);
-    const usuario = await this.bd.transaccion(ua.id, async (c) => {
+    const usuario = await this.baseDatos.transaccion(ua.id, async (c) => {
       const r = await c.query(
         `update usuarios set rol = coalesce($3, rol), activo = coalesce($4, activo),
            nombre_completo = coalesce($5, nombre_completo), dni = coalesce($6, dni),
@@ -100,17 +100,17 @@ export class EmpresaController {
     const alfabeto = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     const codigo = [...randomBytes(16)].map((b) => alfabeto[b % alfabeto.length]).join('');
     const email = dto.email?.trim().toLowerCase() || null;
-    const plan = (await this.bd.una('select plan from empresas where id = $1', [ua.empresaId])).plan;
-    const ocupadas = await this.bd.una(
+    const plan = (await this.baseDatos.una('select plan from empresas where id = $1', [ua.empresaId])).plan;
+    const ocupadas = await this.baseDatos.una(
       `select (select count(*) from usuarios where empresa_id = $1 and activo) + (select count(*) from invitaciones where empresa_id = $1 and usado_en is null and caduca_en > now()) as n`, [ua.empresaId]);
     if (Number(ocupadas.n) >= limiteUsuarios(plan)) throw new ForbiddenException(`Has alcanzado el límite de ${limiteUsuarios(plan)} usuarios de tu plan. Mejora el plan para invitar a más gente.`);
-    const inv = await this.bd.una(
+    const inv = await this.baseDatos.una(
       'insert into invitaciones(codigo, empresa_id, rol, creado_por, email) values ($1,$2,$3,$4,$5) returning codigo, rol, caduca_en, email',
       [codigo, ua.empresaId, dto.rol ?? 'empleado', ua.id, email]);
     await this.actividad.registrar({ tipo: 'invitacion_creada', empresaId: ua.empresaId, usuarioId: ua.id, suplantadorId: ua.suplantadorId, detalle: { rol: inv.rol, email } });
     const enlace = `${urlWeb()}/?codigo=${codigo}`;
     if (email) {
-      const empresa = await this.bd.una('select nombre from empresas where id = $1', [ua.empresaId]);
+      const empresa = await this.baseDatos.una('select nombre from empresas where id = $1', [ua.empresaId]);
       await this.correos.enviar({
         para: email,
         asunto: `${empresa.nombre} te invita a Jornix`,
@@ -123,7 +123,7 @@ export class EmpresaController {
   @Get('invitaciones')
   @SoloAdmin()
   invitaciones(@UsuarioActual() ua: UsuarioSesion) {
-    return this.bd.consulta(
+    return this.baseDatos.consulta(
       `select codigo, rol, email, creado_en, caduca_en, usado_en from invitaciones
         where empresa_id = $1 and usado_en is null and caduca_en > now() order by creado_en desc`, [ua.empresaId]);
   }
@@ -131,7 +131,7 @@ export class EmpresaController {
   @Delete('invitaciones/:codigo')
   @SoloAdmin()
   async anularInvitacion(@UsuarioActual() ua: UsuarioSesion, @Param('codigo') codigo: string) {
-    const r = await this.bd.consulta(
+    const r = await this.baseDatos.consulta(
       'delete from invitaciones where codigo = upper($1) and empresa_id = $2 and usado_en is null returning codigo', [codigo, ua.empresaId]);
     if (!r.length) throw new NotFoundException('Invitación no encontrada');
     return { ok: true };
@@ -144,7 +144,7 @@ export class EmpresaController {
   @SoloAdmin()
   async entrarComo(@UsuarioActual() ua: UsuarioSesion, @Param('id', ParseUUIDPipe) id: string, @Body() dto: EntrarComoEquipoDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
     if (ua.suplantadorId) throw new ForbiddenException('No se puede entrar como otra persona desde una sesión prestada');
-    const destino = await this.bd.una(`select id, empresa_id from usuarios where id = $1 and empresa_id = $2 and activo and rol = 'empleado'`, [id, ua.empresaId]);
+    const destino = await this.baseDatos.una(`select id, empresa_id from usuarios where id = $1 and empresa_id = $2 and activo and rol = 'empleado'`, [id, ua.empresaId]);
     if (!destino) throw new NotFoundException('Usuario no encontrado');
     return this.sesiones.entrarComo(req, res, ua, destino, dto.escritura === true);
   }
@@ -154,9 +154,9 @@ export class EmpresaController {
   @Get('suscripcion')
   @SoloAdmin()
   async suscripcion(@UsuarioActual() ua: UsuarioSesion) {
-    const e = await this.bd.una(`select ${CAMPOS_EMPRESA} from empresas where id = $1`, [ua.empresaId]);
-    const alm = await this.bd.una('select coalesce(sum(tamano),0)::bigint as bytes from archivos where empresa_id = $1', [ua.empresaId]);
-    const n = await this.bd.una('select count(*)::int as n from usuarios where empresa_id = $1 and activo', [ua.empresaId]);
+    const e = await this.baseDatos.una(`select ${CAMPOS_EMPRESA} from empresas where id = $1`, [ua.empresaId]);
+    const alm = await this.baseDatos.una('select coalesce(sum(tamano),0)::bigint as bytes from archivos where empresa_id = $1', [ua.empresaId]);
+    const n = await this.baseDatos.una('select count(*)::int as n from usuarios where empresa_id = $1 and activo', [ua.empresaId]);
     const plan = PLANES[e.plan];
     return {
       estado: e.estado, plan: { clave: e.plan, ...plan }, prueba_hasta: e.prueba_hasta, solo_lectura: enSoloLectura(e),
@@ -178,7 +178,7 @@ export class EmpresaController {
     if (desde) add('a.creado_en >= ?::timestamptz', desde);
     if (hasta) add('a.creado_en <= ?::timestamptz', hasta);
     const lim = Math.min(Math.max(Number(limite) || 50, 1), 200); const pag = Math.max(Number(pagina) || 1, 1);
-    const filas = await this.bd.consulta(
+    const filas = await this.baseDatos.consulta(
       `select a.id, a.creado_en, a.tipo, a.detalle, a.ip, u.nombre_completo as usuario,
               case when a.suplantador_id is not null then 'Soporte de Jornix' end as suplantador
          from actividad a left join usuarios u on u.id = a.usuario_id
@@ -191,10 +191,10 @@ export class EmpresaController {
   @Get('empresa/exportar')
   @SoloAdmin()
   async exportar(@UsuarioActual() ua: UsuarioSesion, @Req() req: Request, @Res() res: Response) {
-    const q = (sql: string) => this.bd.consulta(sql, [ua.empresaId]);
+    const q = (sql: string) => this.baseDatos.consulta(sql, [ua.empresaId]);
     const datos = {
       exportado_en: new Date().toISOString(),
-      empresa: await this.bd.una(`select ${CAMPOS_EMPRESA} from empresas where id = $1`, [ua.empresaId]),
+      empresa: await this.baseDatos.una(`select ${CAMPOS_EMPRESA} from empresas where id = $1`, [ua.empresaId]),
       usuarios: await q(`select ${CAMPOS_USUARIO} from usuarios where empresa_id = $1 order by nombre_completo`),
       jornadas: await q('select * from jornadas where empresa_id = $1 order by inicio'),
       pausas: await q('select * from pausas where empresa_id = $1 order by inicio'),

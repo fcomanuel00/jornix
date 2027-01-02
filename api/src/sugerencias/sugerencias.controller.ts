@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Post } from '@nestjs/common';
 import { IsIn, IsOptional, IsString, Length, MaxLength } from 'class-validator';
-import { Bd } from '../bd.service.js';
+import { BaseDatos } from '../bd.service.js';
 import { type UsuarioSesion, SiempreEscribible, UsuarioActual } from '../acceso/acceso.guard.js';
 import { anotarFallo, comprobarBloqueo } from '../acceso/bloqueo.js';
 import { Avisos } from '../avisos/avisos.service.js';
@@ -18,16 +18,16 @@ const MAX_POR_HORA = 5;
 /** Botón «💡 Sugerir una mejora» de la cabecera. */
 @Controller('sugerencias')
 export class SugerenciasController {
-  constructor(private readonly bd: Bd, private readonly avisos: Avisos) {}
+  constructor(private readonly baseDatos: BaseDatos, private readonly avisos: Avisos) {}
 
   @Post()
   @SiempreEscribible()
   async crear(@UsuarioActual() ua: UsuarioSesion, @Body() dto: SugerenciaDto) {
     // Antispam: 5 por hora y persona
     const limite = [{ clave: `sugerencia:${ua.id}`, limite: MAX_POR_HORA }];
-    await comprobarBloqueo(this.bd, limite.map((l) => l.clave));
-    await anotarFallo(this.bd, limite, 60);
-    const s = await this.bd.una(
+    await comprobarBloqueo(this.baseDatos, limite.map((l) => l.clave));
+    await anotarFallo(this.baseDatos, limite, 60);
+    const s = await this.baseDatos.una(
       `insert into sugerencias (empresa_id, usuario_id, tipo, titulo, descripcion, pantalla) values ($1,$2,$3,$4,$5,$6) returning id, tipo, titulo, estado, creado_en`,
       [ua.empresaId, ua.id, dto.tipo, dto.titulo.trim(), dto.descripcion.trim(), dto.pantalla ?? null]);
     await this.avisos.aSuperadmins({ tipo: 'sugerencia_nueva', titulo: `Sugerencia nueva: ${s.titulo}`, enlace: 'sugerencias', email: true });
@@ -36,6 +36,6 @@ export class SugerenciasController {
 
   @Get('mias')
   mias(@UsuarioActual() ua: UsuarioSesion) {
-    return this.bd.consulta('select id, tipo, titulo, descripcion, estado, respuesta, creado_en, actualizado_en from sugerencias where usuario_id = $1 order by creado_en desc limit 100', [ua.id]);
+    return this.baseDatos.consulta('select id, tipo, titulo, descripcion, estado, respuesta, creado_en, actualizado_en from sugerencias where usuario_id = $1 order by creado_en desc limit 100', [ua.id]);
   }
 }

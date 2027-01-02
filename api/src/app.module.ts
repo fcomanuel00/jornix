@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
-import { Bd } from './bd.service.js';
+import { BaseDatos } from './bd.service.js';
 import { GuardAcceso } from './acceso/acceso.guard.js';
 import { AccesoController } from './acceso/acceso.controller.js';
 import { SeguridadController } from './acceso/seguridad.controller.js';
@@ -20,6 +20,6 @@ import { SaludController } from './salud.controller.js';
 
 @Module({
   controllers: [SaludController, AccesoController, SeguridadController, PlataformaController, AvisosController, SugerenciasController, EmpresaController, JornadaController, AusenciasController, ArchivosController],
-  providers: [Bd, Actividad, Avisos, Sesiones, Cifrado, Correos, { provide: APP_GUARD, useClass: GuardAcceso }],
+  providers: [BaseDatos, Actividad, Avisos, Sesiones, Cifrado, Correos, { provide: APP_GUARD, useClass: GuardAcceso }],
 })
 export class AppModule {}

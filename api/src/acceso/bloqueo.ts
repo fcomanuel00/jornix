@@ -1,5 +1,5 @@
 import { HttpException } from '@nestjs/common';
-import { Bd } from '../bd.service.js';
+import { BaseDatos } from '../bd.service.js';
 
 // Bloqueos temporales guardados en la BD (sobreviven a reinicios y valen con varios servidores).
 // La clave puede ser 'email:...', 'ip:...', '2fa:<usuario>' u 'olvido:...': así el bloqueo existe aunque la cuenta no exista.
@@ -12,14 +12,14 @@ export const LIMITES_ENTRADA = (email: string, ip: string) => [
 export const MENSAJE_BLOQUEO = 'Demasiados intentos. Espera 15 minutos e inténtalo de nuevo.';
 
 /** Lanza 429 si alguna de las claves está bloqueada. */
-export async function comprobarBloqueo(bd: Bd, claves: string[]) {
-  const r = await bd.consulta('select 1 from intentos_acceso where clave = any($1) and bloqueado_hasta > now() limit 1', [claves]);
+export async function comprobarBloqueo(baseDatos: BaseDatos, claves: string[]) {
+  const r = await baseDatos.consulta('select 1 from intentos_acceso where clave = any($1) and bloqueado_hasta > now() limit 1', [claves]);
   if (r.length) throw new HttpException(MENSAJE_BLOQUEO, 429);
 }
 
-export async function anotarFallo(bd: Bd, claves: { clave: string; limite: number }[], minutos = VENTANA_MIN) {
+export async function anotarFallo(baseDatos: BaseDatos, claves: { clave: string; limite: number }[], minutos = VENTANA_MIN) {
   for (const { clave, limite } of claves) {
-    await bd.consulta(
+    await baseDatos.consulta(
       `insert into intentos_acceso (clave, fallos, primer_fallo) values ($1, 1, now())
        on conflict (clave) do update set
          fallos = case when intentos_acceso.primer_fallo < now() - make_interval(mins => $3) then 1 else intentos_acceso.fallos + 1 end,
@@ -32,7 +32,7 @@ export async function anotarFallo(bd: Bd, claves: { clave: string; limite: numbe
 }
 
 /** Acierto: se borra el contador de esa clave y se limpian filas antiguas. */
-export async function limpiarFallos(bd: Bd, clave: string) {
-  await bd.consulta('delete from intentos_acceso where clave = $1', [clave]);
-  await bd.consulta(`delete from intentos_acceso where primer_fallo < now() - interval '1 day'`);
+export async function limpiarFallos(baseDatos: BaseDatos, clave: string) {
+  await baseDatos.consulta('delete from intentos_acceso where clave = $1', [clave]);
+  await baseDatos.consulta(`delete from intentos_acceso where primer_fallo < now() - interval '1 day'`);
 }

@@ -1,6 +1,6 @@
 import { BadRequestException, Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, MaxLength, Min } from 'class-validator';
-import { Bd } from '../bd.service.js';
+import { BaseDatos } from '../bd.service.js';
 import { SoloAdmin, type UsuarioSesion, UsuarioActual } from '../acceso/acceso.guard.js';
 
 class FicharDto {
@@ -30,13 +30,13 @@ class RangoDto {
 
 @Controller()
 export class JornadaController {
-  constructor(private readonly bd: Bd) {}
+  constructor(private readonly baseDatos: BaseDatos) {}
 
   /** Jornadas + pausas que cumplen una condición dentro de la empresa. */
   private async cargar(empresaId: string, condicion: string, parametros: unknown[]) {
-    const jornadas = await this.bd.consulta(`select * from jornadas where empresa_id = $1 and ${condicion} order by inicio`, [empresaId, ...parametros]);
+    const jornadas = await this.baseDatos.consulta(`select * from jornadas where empresa_id = $1 and ${condicion} order by inicio`, [empresaId, ...parametros]);
     const ids = jornadas.map((j) => j.id);
-    const pausas = ids.length ? await this.bd.consulta('select * from pausas where jornada_id = any($1) order by inicio', [ids]) : [];
+    const pausas = ids.length ? await this.baseDatos.consulta('select * from pausas where jornada_id = any($1) order by inicio', [ids]) : [];
     return { jornadas, pausas };
   }
 
@@ -44,7 +44,7 @@ export class JornadaController {
   @HttpCode(200)
   async fichar(@UsuarioActual() ua: UsuarioSesion, @Body() dto: FicharDto) {
     try {
-      await this.bd.transaccion(ua.id, (c) => c.query('select fichar($1, $2, $3)', [ua.id, dto.accion, dto.momento ?? null]));
+      await this.baseDatos.transaccion(ua.id, (c) => c.query('select fichar($1, $2, $3)', [ua.id, dto.accion, dto.momento ?? null]));
     } catch (e: any) {
       if (e.code === 'P0001') throw new BadRequestException(e.message);
       throw e;
@@ -72,11 +72,11 @@ export class JornadaController {
   @SoloAdmin()
   async crear(@UsuarioActual() ua: UsuarioSesion, @Body() dto: CrearJornadaDto) {
     const usuarioId = dto.usuario_id ?? ua.id;
-    const existe = await this.bd.una('select 1 from usuarios where id = $1 and empresa_id = $2', [usuarioId, ua.empresaId]);
+    const existe = await this.baseDatos.una('select 1 from usuarios where id = $1 and empresa_id = $2', [usuarioId, ua.empresaId]);
     if (!existe) throw new NotFoundException('Empleado no encontrado');
     const inicio = new Date(dto.inicio), fin = dto.fin ? new Date(dto.fin) : null;
     if (fin && fin < inicio) throw new BadRequestException('El fin no puede ser anterior al inicio');
-    return this.bd.transaccion(ua.id, async (c) => {
+    return this.baseDatos.transaccion(ua.id, async (c) => {
       const r = await c.query(
         `insert into jornadas(empresa_id, usuario_id, inicio, fin, nota, origen) values ($1,$2,$3,$4,$5,'manual') returning *`,
         [ua.empresaId, usuarioId, inicio, fin, dto.nota ?? null]);
@@ -98,12 +98,12 @@ export class JornadaController {
   @Patch('jornadas/:id')
   @SoloAdmin()
   async corregir(@UsuarioActual() ua: UsuarioSesion, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CorregirJornadaDto) {
-    const j = await this.bd.una('select * from jornadas where id = $1 and empresa_id = $2', [id, ua.empresaId]);
+    const j = await this.baseDatos.una('select * from jornadas where id = $1 and empresa_id = $2', [id, ua.empresaId]);
     if (!j) throw new NotFoundException('Jornada no encontrada');
     const inicio = dto.inicio ? new Date(dto.inicio) : j.inicio;
     const fin = dto.fin === undefined ? j.fin : dto.fin ? new Date(dto.fin) : null;
     if (fin && fin < inicio) throw new BadRequestException('El fin no puede ser anterior al inicio');
-    return this.bd.transaccion(ua.id, async (c) => {
+    return this.baseDatos.transaccion(ua.id, async (c) => {
       // Las pausas no pueden quedar fuera de la jornada
       await c.query('update pausas set inicio = greatest(inicio, $2) where jornada_id = $1', [id, inicio]);
       if (fin) await c.query('update pausas set fin = least(coalesce(fin, $2), $2), inicio = least(inicio, $2) where jornada_id = $1', [id, fin]);
@@ -115,7 +115,7 @@ export class JornadaController {
   @Delete('jornadas/:id')
   @SoloAdmin()
   async borrar(@UsuarioActual() ua: UsuarioSesion, @Param('id', ParseUUIDPipe) id: string) {
-    const r = await this.bd.transaccion(ua.id, (c) => c.query('delete from jornadas where id = $1 and empresa_id = $2', [id, ua.empresaId]));
+    const r = await this.baseDatos.transaccion(ua.id, (c) => c.query('delete from jornadas where id = $1 and empresa_id = $2', [id, ua.empresaId]));
     if (!r.rowCount) throw new NotFoundException('Jornada no encontrada');
     return { ok: true };
   }
@@ -124,7 +124,7 @@ export class JornadaController {
   @Get('equipo/estado')
   @SoloAdmin()
   estadoEquipo(@UsuarioActual() ua: UsuarioSesion) {
-    return this.bd.consulta(
+    return this.baseDatos.consulta(
       `select u.id as usuario_id,
               case when j.id is null then 'fuera'
                    when exists (select 1 from pausas p where p.jornada_id = j.id and p.fin is null) then 'pausa'
@@ -137,7 +137,7 @@ export class JornadaController {
   @Get('auditoria')
   @SoloAdmin()
   auditoria(@UsuarioActual() ua: UsuarioSesion, @Query('limite') limite = '100') {
-    return this.bd.consulta(
+    return this.baseDatos.consulta(
       `select a.*, u.nombre_completo as cambiado_por_nombre from auditoria_jornada a left join usuarios u on u.id = a.cambiado_por
         where a.empresa_id = $1 order by a.cambiado_en desc limit $2`, [ua.empresaId, Math.min(Number(limite) || 100, 500)]);
   }

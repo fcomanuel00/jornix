@@ -6,7 +6,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import type { PoolClient } from 'pg';
 import { IsIn, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
-import { Bd } from '../bd.service.js';
+import { BaseDatos } from '../bd.service.js';
 import { SoloAdmin, type UsuarioSesion, UsuarioActual } from '../acceso/acceso.guard.js';
 
 const TAMANO_MAXIMO = 10 * 1024 * 1024;
@@ -33,7 +33,7 @@ const importe = (v?: string) => (v ? Number(v.replace(',', '.')) : null);
 
 @Controller()
 export class ArchivosController {
-  constructor(private readonly bd: Bd) {}
+  constructor(private readonly baseDatos: BaseDatos) {}
 
   private comprobarArchivo(f?: Express.Multer.File) {
     if (!f) throw new BadRequestException('Falta el archivo');
@@ -47,7 +47,7 @@ export class ArchivosController {
   }
 
   private async enviar(res: Response, archivoId: string, empresaId: string) {
-    const f = await this.bd.una('select nombre_archivo, tipo_mime, contenido from archivos where id = $1 and empresa_id = $2', [archivoId, empresaId]);
+    const f = await this.baseDatos.una('select nombre_archivo, tipo_mime, contenido from archivos where id = $1 and empresa_id = $2', [archivoId, empresaId]);
     if (!f) throw new NotFoundException('Archivo no encontrado');
     res.set({
       'Content-Type': f.tipo_mime,
@@ -61,7 +61,7 @@ export class ArchivosController {
   @Get('nominas')
   nominas(@UsuarioActual() ua: UsuarioSesion) {
     const esAdmin = ua.rol === 'admin';
-    return this.bd.consulta(
+    return this.baseDatos.consulta(
       `select id, usuario_id, periodo, bruto, neto, creado_en, visto_en from nominas where empresa_id = $1 ${esAdmin ? '' : 'and usuario_id = $2'}
         order by periodo desc, creado_en desc`,
       esAdmin ? [ua.empresaId] : [ua.empresaId, ua.id]);
@@ -72,9 +72,9 @@ export class ArchivosController {
   @UseInterceptors(subida)
   async subirNomina(@UsuarioActual() ua: UsuarioSesion, @Body() dto: NominaDto, @UploadedFile() archivo: Express.Multer.File) {
     this.comprobarArchivo(archivo);
-    const existe = await this.bd.una('select 1 from usuarios where id = $1 and empresa_id = $2', [dto.usuario_id, ua.empresaId]);
+    const existe = await this.baseDatos.una('select 1 from usuarios where id = $1 and empresa_id = $2', [dto.usuario_id, ua.empresaId]);
     if (!existe) throw new NotFoundException('Empleado no encontrado');
-    return this.bd.transaccion(ua.id, async (c) => {
+    return this.baseDatos.transaccion(ua.id, async (c) => {
       const archivoId = await this.guardarArchivo(c, ua.empresaId, archivo);
       const r = await c.query(
         `insert into nominas(empresa_id, usuario_id, periodo, bruto, neto, archivo_id, subido_por) values ($1,$2,$3,$4,$5,$6,$7)
@@ -86,17 +86,17 @@ export class ArchivosController {
 
   @Get('nominas/:id/archivo')
   async archivoNomina(@UsuarioActual() ua: UsuarioSesion, @Param('id', ParseUUIDPipe) id: string, @Res({ passthrough: true }) res: Response) {
-    const n = await this.bd.una('select usuario_id, archivo_id from nominas where id = $1 and empresa_id = $2', [id, ua.empresaId]);
+    const n = await this.baseDatos.una('select usuario_id, archivo_id from nominas where id = $1 and empresa_id = $2', [id, ua.empresaId]);
     if (!n || (ua.rol !== 'admin' && n.usuario_id !== ua.id)) throw new NotFoundException('Nómina no encontrada');
     // Queda constancia de cuándo la abrió el propio empleado
-    if (n.usuario_id === ua.id) await this.bd.consulta('update nominas set visto_en = coalesce(visto_en, now()) where id = $1', [id]);
+    if (n.usuario_id === ua.id) await this.baseDatos.consulta('update nominas set visto_en = coalesce(visto_en, now()) where id = $1', [id]);
     return this.enviar(res, n.archivo_id, ua.empresaId);
   }
 
   @Delete('nominas/:id')
   @SoloAdmin()
   async borrarNomina(@UsuarioActual() ua: UsuarioSesion, @Param('id', ParseUUIDPipe) id: string) {
-    await this.bd.transaccion(ua.id, async (c) => {
+    await this.baseDatos.transaccion(ua.id, async (c) => {
       const r = await c.query('delete from nominas where id = $1 and empresa_id = $2 returning archivo_id', [id, ua.empresaId]);
       if (!r.rowCount) throw new NotFoundException('Nómina no encontrada');
       await c.query('delete from archivos where id = $1', [r.rows[0].archivo_id]);
@@ -108,7 +108,7 @@ export class ArchivosController {
   @Get('documentos')
   documentos(@UsuarioActual() ua: UsuarioSesion) {
     const esAdmin = ua.rol === 'admin';
-    return this.bd.consulta(
+    return this.baseDatos.consulta(
       `select d.id, d.usuario_id, d.titulo, d.categoria, d.fecha_documento, d.subido_por, d.creado_en, a.tipo_mime, a.tamano
          from documentos d join archivos a on a.id = d.archivo_id
         where d.empresa_id = $1 ${esAdmin ? '' : 'and (d.usuario_id is null or d.usuario_id = $2)'} order by d.creado_en desc`,
@@ -123,11 +123,11 @@ export class ArchivosController {
     if (ua.rol === 'admin') {
       usuarioId = dto.usuario_id || null;
       if (usuarioId) {
-        const existe = await this.bd.una('select 1 from usuarios where id = $1 and empresa_id = $2', [usuarioId, ua.empresaId]);
+        const existe = await this.baseDatos.una('select 1 from usuarios where id = $1 and empresa_id = $2', [usuarioId, ua.empresaId]);
         if (!existe) throw new NotFoundException('Empleado no encontrado');
       }
     }
-    return this.bd.transaccion(ua.id, async (c) => {
+    return this.baseDatos.transaccion(ua.id, async (c) => {
       const archivoId = await this.guardarArchivo(c, ua.empresaId, archivo);
       const r = await c.query(
         `insert into documentos(empresa_id, usuario_id, titulo, categoria, fecha_documento, archivo_id, subido_por) values ($1,$2,$3,$4,$5,$6,$7)
@@ -139,17 +139,17 @@ export class ArchivosController {
 
   @Get('documentos/:id/archivo')
   async archivoDocumento(@UsuarioActual() ua: UsuarioSesion, @Param('id', ParseUUIDPipe) id: string, @Res({ passthrough: true }) res: Response) {
-    const d = await this.bd.una('select usuario_id, archivo_id from documentos where id = $1 and empresa_id = $2', [id, ua.empresaId]);
+    const d = await this.baseDatos.una('select usuario_id, archivo_id from documentos where id = $1 and empresa_id = $2', [id, ua.empresaId]);
     if (!d || (ua.rol !== 'admin' && d.usuario_id && d.usuario_id !== ua.id)) throw new NotFoundException('Documento no encontrado');
     return this.enviar(res, d.archivo_id, ua.empresaId);
   }
 
   @Delete('documentos/:id')
   async borrarDocumento(@UsuarioActual() ua: UsuarioSesion, @Param('id', ParseUUIDPipe) id: string) {
-    const d = await this.bd.una('select usuario_id, subido_por, archivo_id from documentos where id = $1 and empresa_id = $2', [id, ua.empresaId]);
+    const d = await this.baseDatos.una('select usuario_id, subido_por, archivo_id from documentos where id = $1 and empresa_id = $2', [id, ua.empresaId]);
     if (!d || (ua.rol !== 'admin' && d.usuario_id && d.usuario_id !== ua.id)) throw new NotFoundException('Documento no encontrado');
     if (ua.rol !== 'admin' && d.subido_por !== ua.id) throw new ForbiddenException('Solo puedes borrar documentos que hayas subido tú');
-    await this.bd.transaccion(ua.id, async (c) => {
+    await this.baseDatos.transaccion(ua.id, async (c) => {
       await c.query('delete from documentos where id = $1', [id]);
       await c.query('delete from archivos where id = $1', [d.archivo_id]);
     });

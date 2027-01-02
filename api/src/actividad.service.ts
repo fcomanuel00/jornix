@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { Request } from 'express';
-import { Bd } from './bd.service.js';
+import { BaseDatos } from './bd.service.js';
 
 export interface EventoActividad {
   tipo: string;
@@ -14,10 +14,10 @@ export interface EventoActividad {
 /** Registro de actividad de solo inserción (la base de datos impide editarlo o borrarlo). */
 @Injectable()
 export class Actividad {
-  constructor(private readonly bd: Bd) {}
+  constructor(private readonly baseDatos: BaseDatos) {}
 
   async registrar(e: EventoActividad) {
-    await this.bd.consulta(
+    await this.baseDatos.consulta(
       'insert into actividad (tipo, empresa_id, usuario_id, suplantador_id, detalle, ip) values ($1,$2,$3,$4,$5,$6)',
       [e.tipo, e.empresaId ?? null, e.usuarioId ?? null, e.suplantadorId ?? null, JSON.stringify(e.detalle ?? {}), e.ip ?? null]);
   }

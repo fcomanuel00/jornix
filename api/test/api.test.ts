@@ -6,7 +6,7 @@ import type { INestApplication } from '@nestjs/common';
 import bcrypt from 'bcryptjs';
 import * as OTPAuth from 'otpauth';
 import { crearApp } from '../src/main.js';
-import { Bd } from '../src/bd.service.js';
+import { BaseDatos } from '../src/bd.service.js';
 import { Cifrado } from '../src/cifrado.service.js';
 import { Correos } from '../src/correo.service.js';
 import { cifrarContrasena } from '../src/acceso/contrasenas.js';
@@ -35,7 +35,7 @@ async function llamar(ruta: string, op: Opciones = {}) {
 // Autenticador: genera el código actual de un secreto. Se reinicia el "último paso usado" para poder reutilizar la ventana de 30 s en pruebas.
 const generar = (secreto: string) => new OTPAuth.TOTP({ secret: OTPAuth.Secret.fromBase32(secreto), digits: 6, period: 30, algorithm: 'SHA1' }).generate();
 async function codigoNuevo(secreto: string, email: string) {
-  await app.get(Bd).consulta('update usuarios set totp_ultimo_paso = null where lower(email) = $1', [email.toLowerCase()]);
+  await app.get(BaseDatos).consulta('update usuarios set totp_ultimo_paso = null where lower(email) = $1', [email.toLowerCase()]);
   return generar(secreto);
 }
 async function activar2fa(token: string) {
@@ -64,11 +64,11 @@ async function nuevoEmpleado(tokenAdmin: string, etiqueta: string, email?: strin
 const CLAVE_SUPER = 'superadmin-clave-1234';
 /** Superadmin creado directamente en la BD (como hace el comando crear-superadmin) y con el autenticador activo. */
 async function nuevoSuperadmin(etiqueta: string) {
-  const bd = app.get(Bd);
-  const plataforma = (await bd.una('select id from empresas where es_plataforma'))
-    ?? (await bd.una(`insert into empresas (nombre, es_plataforma, estado, plan, prueba_hasta) values ('Plataforma Jornix', true, 'activa', 'empresa', null) returning id`));
+  const baseDatos = app.get(BaseDatos);
+  const plataforma = (await baseDatos.una('select id from empresas where es_plataforma'))
+    ?? (await baseDatos.una(`insert into empresas (nombre, es_plataforma, estado, plan, prueba_hasta) values ('Plataforma Jornix', true, 'activa', 'empresa', null) returning id`));
   const email = `super.${etiqueta}.${unico}@framarketing.test`;
-  await bd.consulta(`insert into usuarios (empresa_id, email, hash_contrasena, nombre_completo, rol) values ($1, $2, $3, 'Super Fran', 'superadmin')`, [plataforma.id, email, await cifrarContrasena(CLAVE_SUPER)]);
+  await baseDatos.consulta(`insert into usuarios (empresa_id, email, hash_contrasena, nombre_completo, rol) values ($1, $2, $3, 'Super Fran', 'superadmin')`, [plataforma.id, email, await cifrarContrasena(CLAVE_SUPER)]);
   const r = await llamar('/acceso/entrar', { metodo: 'POST', cuerpo: { email, contrasena: CLAVE_SUPER } });
   assert.equal(r.datos.fase, 'configurar_2fa', 'el superadmin también debe configurar el autenticador');
   const dobleFactor = await activar2fa(r.datos.token);
@@ -258,8 +258,8 @@ test('entrar con contraseña errónea', async () => {
 });
 
 test('la contraseña se guarda con Argon2id y exige entre 12 y 128 caracteres', async () => {
-  const bd = app.get(Bd);
-  const u = await bd.una('select hash_contrasena from usuarios where email = $1', [`admin.a.${unico}@prueba.es`]);
+  const baseDatos = app.get(BaseDatos);
+  const u = await baseDatos.una('select hash_contrasena from usuarios where email = $1', [`admin.a.${unico}@prueba.es`]);
   assert.ok(u.hash_contrasena.startsWith('$argon2id$'));
   const once = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'crear', aceptaCondiciones: true, email: `c.${unico}@prueba.es`, contrasena: '12345678901', nombreCompleto: 'Corta', nombreEmpresa: 'X1' } });
   assert.equal(once.estado, 400);
@@ -268,11 +268,11 @@ test('la contraseña se guarda con Argon2id y exige entre 12 y 128 caracteres', 
 });
 
 test('un hash bcrypt antiguo sigue valiendo y se renueva a Argon2id al entrar', async () => {
-  const bd = app.get(Bd);
+  const baseDatos = app.get(BaseDatos);
   const email = `admin.a.${unico}@prueba.es`;
-  await bd.consulta('update usuarios set hash_contrasena = $2 where email = $1', [email, await bcrypt.hash('secreto-largo-123', 4)]);
+  await baseDatos.consulta('update usuarios set hash_contrasena = $2 where email = $1', [email, await bcrypt.hash('secreto-largo-123', 4)]);
   assert.equal((await llamar('/acceso/entrar', { metodo: 'POST', cuerpo: { email, contrasena: 'secreto-largo-123' } })).estado, 200);
-  const u = await bd.una('select hash_contrasena from usuarios where email = $1', [email]);
+  const u = await baseDatos.una('select hash_contrasena from usuarios where email = $1', [email]);
   assert.ok(u.hash_contrasena.startsWith('$argon2id$'));
 });
 
@@ -291,7 +291,7 @@ test('5 fallos bloquean la cuenta 15 min, con el mismo mensaje exista o no el em
   assert.equal(bloqueado.estado, 429); assert.equal(bloqueadoFalso.estado, 429);
   assert.equal(bloqueado.datos.message, bloqueadoFalso.datos.message);
   // Pasados los 15 min se puede volver a entrar
-  await app.get(Bd).consulta(`update intentos_acceso set bloqueado_hasta = now() - interval '1 second' where clave = $1`, [`email:${real}`]);
+  await app.get(BaseDatos).consulta(`update intentos_acceso set bloqueado_hasta = now() - interval '1 second' where clave = $1`, [`email:${real}`]);
   assert.equal((await entrar(real, 'secreto-largo-123')).estado, 200);
 });
 
@@ -398,13 +398,13 @@ test('mis sesiones: ver, cerrar una y cerrar las demás; la de otro usuario da 4
   assert.equal((await llamar('/yo', { token: otra })).estado, 401, 'la otra sesión se cerró');
   assert.equal((await llamar('/yo', { token: emp.token })).estado, 200, 'esta sigue abierta');
   // Caducidad por inactividad (24 h)
-  await app.get(Bd).consulta(`update sesiones set ultimo_uso = now() - interval '25 hours' where usuario_id = (select id from usuarios where email = $1)`, [emp.email]);
+  await app.get(BaseDatos).consulta(`update sesiones set ultimo_uso = now() - interval '25 hours' where usuario_id = (select id from usuarios where email = $1)`, [emp.email]);
   assert.equal((await llamar('/yo', { token: emp.token })).estado, 401);
 });
 
 test('recuperar contraseña: enlace de un solo uso y de 1 h, cierra todas las sesiones', async () => {
   const a = await nuevaEmpresa('olvido');
-  const bd = app.get(Bd); const bandeja = app.get(Correos).bandeja;
+  const baseDatos = app.get(BaseDatos); const bandeja = app.get(Correos).bandeja;
   bandeja.length = 0;
   const conocido = await llamar('/acceso/olvido', { metodo: 'POST', cuerpo: { email: a.email } });
   const desconocido = await llamar('/acceso/olvido', { metodo: 'POST', cuerpo: { email: `nadie.${unico}@prueba.es` } });
@@ -422,14 +422,14 @@ test('recuperar contraseña: enlace de un solo uso y de 1 h, cierra todas las se
   // Caducidad a la hora
   await llamar('/acceso/olvido', { metodo: 'POST', cuerpo: { email: a.email } });
   const t2 = bandeja.at(-1)!.texto.match(/restablecer=([\w-]+)/)![1];
-  await bd.consulta(`update restablecimientos set caduca_en = now() - interval '1 minute'`);
+  await baseDatos.consulta(`update restablecimientos set caduca_en = now() - interval '1 minute'`);
   assert.equal((await llamar('/acceso/restablecer', { metodo: 'POST', cuerpo: { token: t2, contrasenaNueva: 'otra-contrasena-larga' } })).estado, 400, 'enlace caducado');
 });
 
 test('contraseña antigua de menos de 12 caracteres: obliga a cambiarla', async () => {
   const a = await nuevaEmpresa('corta');
   const emp = await nuevoEmpleado(a.token, 'corta-emp');
-  await app.get(Bd).consulta('update usuarios set hash_contrasena = $2 where email = $1', [emp.email, await bcrypt.hash('corta1234', 4)]);
+  await app.get(BaseDatos).consulta('update usuarios set hash_contrasena = $2 where email = $1', [emp.email, await bcrypt.hash('corta1234', 4)]);
   const r = await llamar('/acceso/entrar', { metodo: 'POST', cuerpo: { email: emp.email, contrasena: 'corta1234' } });
   assert.equal(r.estado, 200);
   assert.equal(r.datos.debeCambiarContrasena, true);
@@ -457,7 +457,7 @@ test('invitaciones: 72 horas, ligadas a un email si se indica, y se pueden anula
   assert.equal(otroEmail.estado, 400, 'la invitación es para otro email');
   assert.equal((await llamar(`/invitaciones/${inv.datos.codigo}`, { metodo: 'DELETE', token: b.token })).estado, 404, 'no se puede anular la de otra empresa');
   // Caducada
-  await app.get(Bd).consulta(`update invitaciones set caduca_en = now() - interval '1 minute' where codigo = $1`, [inv.datos.codigo]);
+  await app.get(BaseDatos).consulta(`update invitaciones set caduca_en = now() - interval '1 minute' where codigo = $1`, [inv.datos.codigo]);
   const tarde = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'unirse', aceptaCondiciones: true, codigo: inv.datos.codigo, email: destino, contrasena: 'secreto-largo-123', nombreCompleto: 'Tarde' } });
   assert.equal(tarde.estado, 400);
   // Anulada
@@ -496,9 +496,9 @@ test('cifrado AES-256-GCM con rotación de claves', () => {
 test('sin aceptar las condiciones no se puede registrar nadie', async () => {
   const r = await llamar('/acceso/registro', { metodo: 'POST', cuerpo: { modo: 'crear', email: `sc.${unico}@prueba.es`, contrasena: 'secreto-largo-123', nombreCompleto: 'Sin Condiciones', nombreEmpresa: 'SC SL', aceptaCondiciones: false } });
   assert.equal(r.estado, 400);
-  const bd = app.get(Bd);
+  const baseDatos = app.get(BaseDatos);
   const ok = await nuevaEmpresa('conds');
-  const e = await bd.una(`select e.condiciones_version, e.condiciones_aceptadas_en from empresas e join usuarios u on u.empresa_id = e.id where u.email = $1`, [ok.email]);
+  const e = await baseDatos.una(`select e.condiciones_version, e.condiciones_aceptadas_en from empresas e join usuarios u on u.empresa_id = e.id where u.email = $1`, [ok.email]);
   assert.ok(e.condiciones_aceptadas_en && e.condiciones_version, 'queda guardada la fecha y la versión aceptada');
 });
 
@@ -539,7 +539,7 @@ test('alta de cliente por el superadmin: invitación al administrador, prueba de
   const lista = await llamar('/plataforma/clientes?q=nuevo', { token: ctx.sa.token });
   assert.ok(lista.datos.filas.some((f: any) => f.id === r.datos.id));
   assert.ok(!lista.datos.filas.some((f: any) => f.nombre.includes('Plataforma')), 'la empresa de la plataforma no aparece como cliente');
-  assert.equal((await llamar(`/plataforma/clientes/${(await app.get(Bd).una('select id from empresas where es_plataforma')).id}`, { token: ctx.sa.token })).estado, 404);
+  assert.equal((await llamar(`/plataforma/clientes/${(await app.get(BaseDatos).una('select id from empresas where es_plataforma')).id}`, { token: ctx.sa.token })).estado, 404);
 });
 
 test('el cliente no ve las notas internas ni datos de gestión', async () => {
@@ -569,7 +569,7 @@ test('suspender: cierra las sesiones y no deja entrar; reactivar lo devuelve a l
 });
 
 test('solo lectura (impago o prueba terminada): se consulta pero no se modifica (402)', async () => {
-  const c = ctx.clienteAdmin; const bd = app.get(Bd);
+  const c = ctx.clienteAdmin; const baseDatos = app.get(BaseDatos);
   assert.equal((await llamar('/fichaje', { metodo: 'POST', token: c.token, cuerpo: { accion: 'inicio' } })).estado, 200);
   await llamar('/fichaje', { metodo: 'POST', token: c.token, cuerpo: { accion: 'fin' } });
   await llamar(`/plataforma/clientes/${ctx.clienteId}`, { metodo: 'PATCH', token: ctx.sa.token, cuerpo: { solo_lectura: true } });
@@ -583,7 +583,7 @@ test('solo lectura (impago o prueba terminada): se consulta pero no se modifica 
   assert.equal((await llamar('/fichaje', { metodo: 'POST', token: c.token, cuerpo: { accion: 'inicio' } })).estado, 200);
   await llamar('/fichaje', { metodo: 'POST', token: c.token, cuerpo: { accion: 'fin' } });
   // Prueba terminada sin elegir plan: también solo lectura
-  await bd.consulta(`update empresas set estado = 'prueba', prueba_hasta = current_date - 1 where id = $1`, [ctx.clienteId]);
+  await baseDatos.consulta(`update empresas set estado = 'prueba', prueba_hasta = current_date - 1 where id = $1`, [ctx.clienteId]);
   assert.equal((await llamar('/fichaje', { metodo: 'POST', token: c.token, cuerpo: { accion: 'inicio' } })).estado, 402);
   await llamar(`/plataforma/clientes/${ctx.clienteId}`, { metodo: 'PATCH', token: ctx.sa.token, cuerpo: { estado: 'activa' } });
   assert.equal((await llamar('/fichaje', { metodo: 'POST', token: c.token, cuerpo: { accion: 'inicio' } })).estado, 200, 'al contratar vuelve a funcionar');
@@ -591,9 +591,9 @@ test('solo lectura (impago o prueba terminada): se consulta pero no se modifica 
 });
 
 test('límite de usuarios del plan', async () => {
-  const a = await nuevaEmpresa('limite'); const bd = app.get(Bd);
-  const emp = (await bd.una('select empresa_id from usuarios where email = $1', [a.email])).empresa_id;
-  for (let i = 0; i < 9; i++) await bd.consulta(`insert into usuarios (empresa_id, email, hash_contrasena, nombre_completo) values ($1, $2, 'x', 'Relleno')`, [emp, `relleno${i}.${unico}@prueba.es`]);
+  const a = await nuevaEmpresa('limite'); const baseDatos = app.get(BaseDatos);
+  const emp = (await baseDatos.una('select empresa_id from usuarios where email = $1', [a.email])).empresa_id;
+  for (let i = 0; i < 9; i++) await baseDatos.consulta(`insert into usuarios (empresa_id, email, hash_contrasena, nombre_completo) values ($1, $2, 'x', 'Relleno')`, [emp, `relleno${i}.${unico}@prueba.es`]);
   const r = await llamar('/invitaciones', { metodo: 'POST', token: a.token, cuerpo: {} });
   assert.equal(r.estado, 403); assert.match(r.datos.message, /límite de 10 usuarios/);
   await llamar(`/plataforma/clientes/${emp}`, { metodo: 'PATCH', token: ctx.sa.token, cuerpo: { plan: 'equipo' } });
@@ -607,7 +607,7 @@ test('entrar como: solo lectura por defecto, banner, no se toca la seguridad y t
   const a = await nuevaEmpresa('como');
   const emp = await nuevoEmpleado(a.token, 'como-emp');
   const empId = (await llamar('/yo', { token: emp.token })).datos.usuario.id;
-  const empresaId = (await app.get(Bd).una('select empresa_id from usuarios where id = $1', [empId])).empresa_id;
+  const empresaId = (await app.get(BaseDatos).una('select empresa_id from usuarios where id = $1', [empId])).empresa_id;
   const como = await llamar(`/plataforma/clientes/${empresaId}/entrar-como`, { metodo: 'POST', token: ctx.sa.token, cuerpo: { usuario_id: empId } });
   assert.equal(como.estado, 200, JSON.stringify(como.datos));
   const t = como.datos.token;
@@ -642,7 +642,7 @@ test('entrar como en la web: las cookies cambian y al salir se recupera la sesi�
   const a = await nuevaEmpresa('comoweb');
   const emp = await nuevoEmpleado(a.token, 'comoweb-emp');
   const empId = (await llamar('/yo', { token: emp.token })).datos.usuario.id;
-  const empresaId = (await app.get(Bd).una('select empresa_id from usuarios where id = $1', [empId])).empresa_id;
+  const empresaId = (await app.get(BaseDatos).una('select empresa_id from usuarios where id = $1', [empId])).empresa_id;
   const sa = await nuevoSuperadmin('web');
   const nav = await entrarWeb(sa.email, CLAVE_SUPER, sa.secreto);
   assert.equal((await nav.llamar('/yo')).datos.usuario.rol, 'superadmin');
@@ -671,10 +671,10 @@ test('el administrador del cliente puede entrar como un empleado suyo, pero no c
 });
 
 test('la actividad es de solo inserción y cada empresa solo ve la suya', async () => {
-  const bd = app.get(Bd);
-  await assert.rejects(() => bd.consulta(`update actividad set tipo = 'falso' where id = (select min(id) from actividad)`), /solo de inserción|solo inserción/);
-  await assert.rejects(() => bd.consulta('delete from actividad where id = (select min(id) from actividad)'), /solo de inserción|solo inserción/);
-  await assert.rejects(() => bd.consulta('truncate actividad'), /solo de inserción|solo inserción/);
+  const baseDatos = app.get(BaseDatos);
+  await assert.rejects(() => baseDatos.consulta(`update actividad set tipo = 'falso' where id = (select min(id) from actividad)`), /solo de inserción|solo inserción/);
+  await assert.rejects(() => baseDatos.consulta('delete from actividad where id = (select min(id) from actividad)'), /solo de inserción|solo inserción/);
+  await assert.rejects(() => baseDatos.consulta('truncate actividad'), /solo de inserción|solo inserción/);
   const a = await nuevaEmpresa('act-a'); const b = await nuevaEmpresa('act-b');
   const deA = await llamar('/actividad', { token: a.token });
   const deB = await llamar('/actividad', { token: b.token });
@@ -733,7 +733,7 @@ test('acciones en bloque, papelera y borrado definitivo de clientes', async () =
   await accion('papelera', [c1]);
   assert.equal((await llamar(`/plataforma/clientes/${c1}`, { metodo: 'DELETE', token: ctx.sa.token })).estado, 200);
   assert.equal((await llamar(`/plataforma/clientes/${c1}`, { token: ctx.sa.token })).estado, 404);
-  const rastro = await app.get(Bd).una(`select count(*)::int as n from actividad where empresa_id = $1 and tipo = 'cliente_borrado_definitivo'`, [c1]);
+  const rastro = await app.get(BaseDatos).una(`select count(*)::int as n from actividad where empresa_id = $1 and tipo = 'cliente_borrado_definitivo'`, [c1]);
   assert.equal(rastro.n, 1, 'la actividad sobrevive al borrado del cliente');
   assert.equal((await accion('inventada', [c2])).estado, 400);
 });
